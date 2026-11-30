@@ -49,6 +49,7 @@
 #include "mcuboot_serial_port.h"
 
 #include <MCUboot_UpdateGuard.h>
+#include <nanoHAL_Boot.h>
 
 #if (defined(CONFIG_NF_FEATURE_MCUBOOT_HAS_SDCARD) && CONFIG_NF_FEATURE_MCUBOOT_HAS_SDCARD) ||                         \
     (defined(CONFIG_NF_FEATURE_MCUBOOT_HAS_USB_MSD) && CONFIG_NF_FEATURE_MCUBOOT_HAS_USB_MSD)
@@ -162,6 +163,8 @@ int main(void)
     // Start the ChibiOS RT kernel.
     chSysInit();
 
+    InitBootClipboard();
+
 #if defined(CONFIG_NF_FEATURE_WATCHDOG) && CONFIG_NF_FEATURE_WATCHDOG
     Watchdog_Init();
 #endif
@@ -185,6 +188,12 @@ int main(void)
     if (mcuboot_update_in_progress())
     {
         BOOT_LOG_INF("update in flight, serial recovery disabled for this boot");
+    }
+    else if (IsToRemainInBooter())
+    {
+        // requested by nanoCLR: consume the request, serial recovery resets the device when done
+        ReportSuccessfullNanoBooter();
+        mcuboot_serial_recovery_start();
     }
     else
     {
@@ -263,6 +272,8 @@ int main(void)
         BOOT_LOG_ERR("Image %d boot pass failed (%d); booting nanoCLR", NF_MCUBOOT_IMAGE_DEPLOY, (int)deployResult);
     }
 #endif
+
+    ReportSuccessfullNanoBooter();
 
     // Launch the selected image
     do_boot(&rsp);

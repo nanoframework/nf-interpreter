@@ -1275,6 +1275,12 @@ bool CLR_DBG_Debugger::Monitor_Reboot(WP_Message *msg)
         success = RequestToLaunchNanoBooter(0);
     }
     else if (
+        CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial ==
+        (cmd->m_flags & CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial))
+    {
+        success = RequestToLaunchNanoBooter(0);
+    }
+    else if (
         CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter ==
         (cmd->m_flags & CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter))
     {

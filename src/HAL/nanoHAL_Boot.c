@@ -6,7 +6,7 @@
 #include <nanoHAL_Boot.h>
 #include <nanoHAL_Capabilites.h>
 
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
 BootClipboard __attribute__((section(".boot_clipboard"))) g_BootClipboard;
 #endif
 
@@ -14,7 +14,7 @@ BootClipboard __attribute__((section(".boot_clipboard"))) g_BootClipboard;
 void InitBootClipboard()
 {
 
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
 
     BootClipboard *data = &g_BootClipboard;
 
@@ -30,9 +30,9 @@ void InitBootClipboard()
     }
 
     // set the version according to the build running
-#ifdef I_AM_NANOBOOTER
+#if defined(I_AM_NANOBOOTER) || defined(I_AM_NANOMCUBOOT)
 
-    // building nanoBooter, set version
+    // building the booter (nanoBooter or MCUboot), set version
     data->BooterVersion.usMajor = VERSION_MAJOR;
     data->BooterVersion.usMinor = VERSION_MINOR;
     data->BooterVersion.usBuild = VERSION_BUILD;
@@ -48,13 +48,13 @@ void InitBootClipboard()
     data->CLRVersion.usRevision = VERSION_REVISION;
 #endif
 
-#endif // CONFIG_NF_TARGET_HAS_NANOBOOTER
+#endif // NF_HAS_BOOT_CLIPBOARD
 }
 
 // Returns true if the there is a request to remain in nanoBooter
 inline bool IsToRemainInBooter()
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
     return (g_BootClipboard.BootRequest == BootRequest_NanoBooter);
 #else
     return false;
@@ -65,8 +65,8 @@ inline bool IsToRemainInBooter()
 // Returns false in case it's not supported (which is considered the default).
 inline bool RequestToLaunchNanoBooter(int32_t errorCode)
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
-    if (Target_HasNanoBooter())
+#if NF_HAS_BOOT_CLIPBOARD
+    if (Target_HasNanoBooter() || CONFIG_NF_FEATURE_HAS_MCUBOOT)
     {
         g_BootClipboard.BootRequest = BootRequest_NanoBooter;
         g_BootClipboard.ErrorCode = errorCode;
@@ -84,7 +84,7 @@ inline bool RequestToLaunchNanoBooter(int32_t errorCode)
 // Implemented as "weak" to allow it to be replaced with "hard" implementation at platform level.
 __nfweak bool RequestToLaunchProprietaryBootloader()
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
     if (Target_HasProprietaryBooter())
     {
         g_BootClipboard.BootRequest = BootRequest_ProprietaryBootloader;
@@ -98,7 +98,7 @@ __nfweak bool RequestToLaunchProprietaryBootloader()
 // Report successful nanoBooter execution
 void ReportSuccessfullNanoBooter()
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
     // clear boot request
     g_BootClipboard.BootRequest = BootRequest_Invalid;
     // set execution code

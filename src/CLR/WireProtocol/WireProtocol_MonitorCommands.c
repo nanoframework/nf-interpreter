@@ -334,7 +334,7 @@ int Monitor_TargetInfo(WP_Message *message)
 
 int nanoBooter_GetTargetInfo(TargetInfo *targetInfo)
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
 
     BootClipboard *data = &g_BootClipboard;
 

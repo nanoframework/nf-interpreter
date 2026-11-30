@@ -12,9 +12,7 @@
  *
  * Based on the nanoBooter STM32F76xx_booter.ld for this board, with the
  * following changes:
- *   - bootclpbrd region removed (no boot clipboard in the MCUboot bootloader)
- *   - INCLUDE rules_bootclipboard.ld removed
- *   - ram3 expanded back to full 128 kB (org = 0x20000000)
+ *   - bootclpbrd region kept: the boot clipboard is shared with nanoCLR (same address in all images)
  *   - flash0/flash1 expanded to 64 kB (sectors 0-1) to accommodate FatFs
  *   - config region zeroed (sector 1 is now part of the MCUboot partition)
  *
@@ -37,11 +35,12 @@ MEMORY
     ram0       (wx) : org = 0x20020000, len = 384k    /* SRAM1 + SRAM2 */
     ram1       (wx) : org = 0x20020000, len = 368k    /* SRAM1 */
     ram2       (wx) : org = 0x2007C000, len = 16k     /* SRAM2 */
-    ram3       (wx) : org = 0x20000000, len = 128k    /* DTCM-RAM (full — no boot clipboard) */
+    ram3       (wx) : org = 0x20000030, len = 128k-48 /* DTCM-RAM */
     ram4       (wx) : org = 0x00000000, len = 16k     /* ITCM-RAM */
     ram5       (wx) : org = 0x40024000, len = 4k      /* BCKP SRAM */
     ram6       (wx) : org = 0x00000000, len = 0
     ram7       (wx) : org = 0x00000000, len = 0
+    bootclpbrd (wx) : org = 0x20000000, len = 48      /* boot clipboard area */
 }
 
 /* Flash region to be used for exception vectors.*/
@@ -82,6 +81,9 @@ REGION_ALIAS("BSS_RAM", ram3);
 
 /* RAM region for the default heap.*/
 REGION_ALIAS("HEAP_RAM", ram0);
+
+/* RAM region to be used for the boot clipboard.*/
+REGION_ALIAS("SECTION_FOR_BOOTCLIPBOARD", bootclpbrd);
 
 /* rules inclusion.*/
 INCLUDE rules_stacks.ld
@@ -129,3 +131,6 @@ INCLUDE rules_data.ld
 
 /* Data rules inclusion.*/
 INCLUDE rules_memory.ld
+
+/* boot clipboard rules inclusion.*/
+INCLUDE rules_bootclipboard.ld

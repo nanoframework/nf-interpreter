@@ -27,7 +27,8 @@ typedef enum Monitor_Reboot_Options
     Monitor_Reboot_c_EnterNanoBooter        = 1,
     Monitor_Reboot_c_ClrRebootOnly          = 2,
     Monitor_Reboot_c_ClrStopDebugger        = 4,
-    Monitor_Reboot_c_EnterProprietaryBooter = 8
+    Monitor_Reboot_c_EnterProprietaryBooter = 8,
+    Monitor_Reboot_c_EnterMcubootSerial     = 16
 } Monitor_Reboot_Options;
 
 // structure for Access Memory operations

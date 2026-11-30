@@ -252,7 +252,7 @@ Key decisions:
 1. **`flash0`** — set `org` to the MCUboot base address (`0x08000000`) and `len` to the bootloader partition size (32 kB or 64 kB).
 2. **`flash1`** — ITCM alias of `flash0`; `org` = `0x00200000 + offset` (same offset as `flash0`).
 3. **`config`, `deployment`** — set to `org = 0x00000000, len = 0` (bootloader does not use these).
-4. **`ram3`** — DTCM-RAM; expand to full 128 kB (`org = 0x20000000, len = 128k`) since there is no boot clipboard in the MCUboot bootloader.
+4. **`ram3`** — DTCM-RAM; starts after the boot clipboard (`org = 0x20000030, len = 128k-48`). The 48-byte `bootclpbrd` region at `0x20000000` is shared with nanoCLR (same address in the bootloader, CLR and CLR-DEBUG scripts) and is placed by `rules_bootclipboard.ld`.
 
 ```
 MEMORY
@@ -260,8 +260,11 @@ MEMORY
     flash0 (rx) : org = 0x08000000, len = 64k   /* MCUboot bootloader (sectors 0-1) */
     flash1 (rx) : org = 0x00200000, len = 64k   /* ITCM alias */
     /* ... other flash/ram regions ... */
-    ram3   (wx) : org = 0x20000000, len = 128k  /* DTCM-RAM — full, no boot clipboard */
+    ram3       (wx) : org = 0x20000030, len = 128k-48  /* DTCM-RAM */
+    bootclpbrd (wx) : org = 0x20000000, len = 48       /* boot clipboard area */
 }
+
+REGION_ALIAS("SECTION_FOR_BOOTCLIPBOARD", bootclpbrd);
 ```
 
 Then include the shared rules and any board-specific sections (`.nocache`, `.eth`):
@@ -272,6 +275,7 @@ INCLUDE rules_stacks.ld
 INCLUDE rules_code.ld
 INCLUDE rules_data.ld
 INCLUDE rules_memory.ld
+INCLUDE rules_bootclipboard.ld
 ```
 
 ---
@@ -329,6 +333,18 @@ Serial recovery uploads rewrite the secondary slot, so the bootloader does not h
 Recovery is available again after the next boot has completed the swap or confirmed/reverted the image. Recovery entered because no valid nanoCLR was found is not gated: it is the only way out in that case.
 
 It is built on MCUboot public APIs only (it does not use upstream `boot_check_for_updates()`). A platform can add its own veto by providing `mcuboot_update_guard_platform_veto()` (weak default: no veto).
+
+### 10.4 Remain in serial recovery on request (boot clipboard)
+
+nanoCLR can reboot the device and ask MCUboot to stay in serial recovery, the same way it asks nanoBooter to stay in the booter. The request travels through the boot clipboard (`BootClipboard` in `src/HAL/Include/nanoHAL_Boot.h`, implemented in `src/HAL/nanoHAL_Boot.c`), 48 bytes of DTCM at `0x20000000` that survive a soft reset:
+
+- The host sends `Monitor_Reboot` with `c_EnterMcubootSerial` (16); there is no dedicated ping flag, the existing `HasMCUboot` flag implies the feature (the reboot reply reports failure where the clipboard is not available, e.g. ESP32).
+- `mcuboot_main.c` calls `InitBootClipboard()` after `chSysInit()` and, when `IsToRemainInBooter()` is true, consumes the request (`ReportSuccessfullNanoBooter()`) and calls `mcuboot_serial_recovery_start()`. The update guard of section 10.3 still applies, and the request is cleared by the next normal boot.
+- The bootloader stores its own version in the clipboard (`I_AM_NANOMCUBOOT`), so nanoCLR reports it as the booter version in `Monitor_TargetInfo`.
+- The bootloader build uses the stub `targets/ChibiOS/_mcuboot/target_os.h` and the `-L` path to `targets/ChibiOS/_common` (for `rules_bootclipboard.ld`). A new port only needs the `bootclpbrd` region and the include of `rules_bootclipboard.ld` in its three linker scripts (bootloader, nanoCLR, nanoCLR-DEBUG), and `InitBootClipboard()` in the nanoCLR `main()`.
+- The GPIO detection pin keeps working independently.
+
+Not available on ESP32 yet: its bootloader has no clipboard region, so `NF_HAS_BOOT_CLIPBOARD` is 0 there and the reboot request is refused. Support is to be added.
 
 > **Note:** The full SMP serial recovery stack is a placeholder (`boot_serial_start()` loops forever). Recovery currently requires a JTAG reset. Full SMP implementation is deferred.
 

@@ -64,6 +64,7 @@ struct CLR_DBG_Commands
         static const unsigned int c_ClrOnly                 = 2;
         static const unsigned int c_WaitForDebugger         = 4;
         static const unsigned int c_EnterProprietaryBooter  = 8;
+        static const unsigned int c_EnterMcubootSerial      = 16;
 
         unsigned int m_flags;
     };

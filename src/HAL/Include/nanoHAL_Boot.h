@@ -15,6 +15,13 @@
 #error "nf_config.h not included. Check that target_os.h is properly generated and included."
 #endif
 
+// boot clipboard is available when nanoBooter is the bootloader or on ChibiOS targets with MCUboot
+#if CONFIG_NF_TARGET_HAS_NANOBOOTER || (CONFIG_NF_FEATURE_HAS_MCUBOOT && CONFIG_RTOS_CHIBIOS)
+#define NF_HAS_BOOT_CLIPBOARD 1
+#else
+#define NF_HAS_BOOT_CLIPBOARD 0
+#endif
+
 // magic value to mark the limits of the boot clipboard data area
 #define BOOTCLIPBOARD_MAGIC_MARKER 0x4F41A583
 
@@ -34,8 +41,8 @@ typedef enum BootExecution_Options
 
 // This struct holds the information to be passed to and from nanoCLR and nanoBooter
 // It's placed at a known fixed RAM address so both apps know where to look for it.
-// Only present when nanoBooter is the bootloader.
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+// Only present when nanoBooter or MCUboot (ChibiOS) is the bootloader.
+#if NF_HAS_BOOT_CLIPBOARD
 typedef struct __nfpack BootClipboard
 {
     // to be hold the magic marker value
@@ -58,7 +65,7 @@ typedef struct __nfpack BootClipboard
 } BootClipboard;
 
 extern BootClipboard g_BootClipboard;
-#endif // CONFIG_NF_TARGET_HAS_NANOBOOTER
+#endif // NF_HAS_BOOT_CLIPBOARD
 
 #ifdef __cplusplus
 extern "C"

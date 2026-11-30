@@ -297,6 +297,12 @@ void CLR_RT_ExecutionEngine::Reboot(uint16_t rebootOptions)
         RequestToLaunchNanoBooter(0);
     }
     else if (
+        CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial ==
+        (rebootOptions & CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial))
+    {
+        RequestToLaunchNanoBooter(0);
+    }
+    else if (
         CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter ==
         (rebootOptions & CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter))
     {

@@ -179,6 +179,10 @@ if(${TARGET_SERIES} STREQUAL "STM32F7xx")
         ${CMAKE_SOURCE_DIR}/targets/ChibiOS/_mcuboot/mcuboot_heartbeat.c
         ${CMAKE_SOURCE_DIR}/MCUboot/common/MCUboot_UpdateGuard.c
 
+        # boot clipboard shared with nanoBooter and nanoCLR
+        ${CMAKE_SOURCE_DIR}/src/HAL/nanoHAL_Boot.c
+        ${CMAKE_SOURCE_DIR}/src/HAL/nanoHAL_Capabilites.c
+
         ${chibios_SOURCE_DIR}/os/common/startup/ARMCMx/compilers/GCC/crt0_v7m.S
         ${chibios_SOURCE_DIR}/os/common/startup/ARMCMx/compilers/GCC/crt1.c
         ${chibios_SOURCE_DIR}/os/common/startup/ARMCMx/compilers/GCC/vectors.S
@@ -277,6 +281,10 @@ if(${TARGET_SERIES} STREQUAL "STM32F7xx")
         ${CMAKE_SOURCE_DIR}/targets/ChibiOS/_nf-overlay/os/hal/ports/STM32/LLD/FSMCv1
         ${CMAKE_SOURCE_DIR}/targets/ChibiOS/_nf-overlay/os/hal/ports/STM32/LLD/ONEWIREv1
         ${CMAKE_SOURCE_DIR}/targets/ChibiOS/_nf-overlay/os/hal/ports/STM32/LLD/QSPIv1
+
+        # headers of the boot clipboard shared with nanoBooter and nanoCLR (last, so the bootloader stubs take precedence)
+        ${CMAKE_SOURCE_DIR}/src/HAL/Include
+        ${CMAKE_SOURCE_DIR}/src/CLR/Include
     )
 
     set(MCUBOOT_SERIES_COMMON_COMPILE_OPTIONS
@@ -304,6 +312,12 @@ if(${TARGET_SERIES} STREQUAL "STM32F7xx")
         USE_FPU=TRUE
         # Marker for the standalone bootloader build
         NF_MCUBOOT_BOOTLOADER
+        # booter identity stored in the boot clipboard
+        I_AM_NANOMCUBOOT
+        NF_NANOMCUBOOT_VERSION_MAJOR=${NANOMCUBOOT_VERSION_MAJOR}
+        NF_NANOMCUBOOT_VERSION_MINOR=${NANOMCUBOOT_VERSION_MINOR}
+        NF_NANOMCUBOOT_VERSION_BUILD=${NANOMCUBOOT_VERSION_BUILD}
+        NF_NANOMCUBOOT_VERSION_REVISION=${NANOMCUBOOT_VERSION_REVISION}
     )
 
     set(MCUBOOT_SERIES_COMMON_LINK_FLAGS
@@ -313,7 +327,7 @@ if(${TARGET_SERIES} STREQUAL "STM32F7xx")
          -Wl,--no-warn-rwx-segments \
          --specs=nano.specs \
          --specs=nosys.specs \
-         -L${chibios_SOURCE_DIR}/os/common/startup/ARMCMx/compilers/GCC/ld \
+         -L${chibios_SOURCE_DIR}/os/common/startup/ARMCMx/compilers/GCC/ld          -L${CMAKE_SOURCE_DIR}/targets/ChibiOS/_common \
          -Wl,--defsym=__main_stack_size__=0x400 \
          -Wl,--defsym=__process_stack_size__=0x2000")
 
