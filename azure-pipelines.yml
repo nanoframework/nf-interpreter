@@ -1563,7 +1563,7 @@ jobs:
       - Build_nanoCLR_CLI
 
     pool:
-      vmImage: "windows-2022"
+      vmImage: "windows-latest"
 
     variables:
       DOTNET_NOLOGO: true
