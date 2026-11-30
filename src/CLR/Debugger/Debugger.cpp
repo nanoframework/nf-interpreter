@@ -4441,6 +4441,11 @@ bool CLR_DBG_Debugger::Monitor_ImageErase(WP_Message *msg)
         cmdReply.ErrorCode = (status == UpdateSessionResult_FlashError) ? (uint32_t)Monitor_Image_Error_Erase
                                                                        : Ifu_StatusToWireError(status);
     }
+    else if (cmd->ImageIndex != NF_MCUBOOT_IMAGE_DEPLOY)
+    {
+        // the running nanoCLR (image 0 primary) must never be erased
+        cmdReply.ErrorCode = Monitor_Image_Error_BadArgument;
+    }
     else
     {
         int faId = Ifu_FlashAreaId((uint8_t)cmd->ImageIndex, (uint8_t)cmd->SlotIndex);
