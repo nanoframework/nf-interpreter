@@ -102,6 +102,107 @@
             "filterStderr": true,
             "externalConsole": true,
             "cwd": "${cwd}"
+        },
+        {
+            "name": "ORGPAL_PALTHREE nanoMcubooter",
+            "type": "cppdbg",
+            "request": "launch",
+            "miDebuggerPath": "<absolute-path-to-the-toolchain-folder-mind-the-forward-slashes>/bin/arm-none-eabi-gdb.exe",
+            "program": "${workspaceRoot}/build/Mcuboot/nanoMcubooter.elf",
+            "setupCommands": [
+                {
+                    "text": "target extended-remote localhost:3333"
+                },
+                {
+                    "text": "monitor reset_config none separate"
+                },
+                {
+                    "text": "monitor reset halt"
+                },
+                {
+                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoMcubooter.hex\" "
+                },
+                {
+                    "text": "file <path-to-the-repo-root-mind-the-forward-slash>/build/Mcuboot/nanoMcubooter.elf"
+                },
+                {
+                    "text": "set output-radix 16",
+                    "description": "set the default numeric base to 16",
+                    "ignoreFailures": true
+                }
+            ],
+            "logging": {
+                "moduleLoad": false,
+                "trace": false,
+                "engineLogging": false,
+                "programOutput": true,
+                "exceptions": true
+            },
+            "launchCompleteCommand": "exec-continue",
+            "debugServerPath": "<absolute-path-to-openocd-mind-the-forward-slashes>/bin/openocd.exe",
+            "debugServerArgs": "-s \"<absolute-path-to-openocd-mind-the-forward-slashes>/scripts/\" -f board/stm32f769i-disco.cfg",
+            "serverStarted": "Listening on port .* for gdb connections",
+            "filterStderr": true,
+            "stopAtConnect": false,
+            "stopAtEntry": false,
+            "externalConsole": false,
+            "cwd": "${cwd}",
+            "hardwareBreakpoints": {
+                "require": true,
+                "limit": 6
+            }
+        },
+        {
+            "name": "ORGPAL_PALTHREE Mcuboot nanoCLR",
+            "type": "cppdbg",
+            "request": "launch",
+            "miDebuggerPath": "<absolute-path-to-the-toolchain-folder-mind-the-forward-slashes>/bin/arm-none-eabi-gdb.exe",
+            "program": "${workspaceRoot}/build/nanoCLR.elf",
+            "setupCommands": [
+                {
+                    "text": "target extended-remote localhost:3333"
+                },
+                {
+                    "text": "monitor reset_config none separate"
+                },
+                {
+                    "text": "monitor reset halt"
+                },
+                {
+                    "text": "monitor flash erase_sector 0 9 9",
+                    "description": "erase the last sector of the image 0 primary slot (0x08140000), where the MCUboot trailer lives"
+                },
+                {
+                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.hex\" "
+                },
+                {
+                    "text": "file <path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.elf"
+                },
+                {
+                    "text": "thbreak main"
+                }
+            ],
+            "logging": {
+                "moduleLoad": false,
+                "trace": false,
+                "engineLogging": false,
+                "programOutput": true,
+                "exceptions": true
+            },
+            "launchCompleteCommand": "exec-continue",
+            "debugServerPath": "<absolute-path-to-openocd-mind-the-forward-slashes>/bin/openocd.exe",
+            "debugServerArgs": "-s \"<absolute-path-to-openocd-mind-the-forward-slashes>/scripts/\" -f board/stm32f769i-disco.cfg",
+            "serverStarted": "Listening on port .* for gdb connections",
+            "filterStderr": true,
+            "stopAtConnect": false,
+            "stopAtEntry": false,
+            "externalConsole": true,
+            "filterStdout": false,
+            "cwd": "${cwd}",
+            "hardwareBreakpoints": {
+                "require": true,
+                "limit": 6
+            }
         }
     ]
 }
