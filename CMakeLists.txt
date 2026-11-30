@@ -5,11 +5,6 @@
 
 cmake_minimum_required(VERSION 3.30)
 
-# Firmware sources use headers rather than C++ modules.
-if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)
-    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-endif()
-
 include(CMakeToolsHelpers OPTIONAL)
 include(ExternalProject)
 
