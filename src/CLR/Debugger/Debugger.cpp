@@ -4376,12 +4376,7 @@ bool CLR_DBG_Debugger::Monitor_ImageWrite(WP_Message *msg)
         }
     }
 
-    WP_ReplyToCommand(
-        msg,
-        cmdReply.ErrorCode == Monitor_Image_Error_Success,
-        false,
-        &cmdReply,
-        sizeof(cmdReply));
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
 
     return true;
 }
@@ -4420,12 +4415,7 @@ bool CLR_DBG_Debugger::Monitor_ImageConfirm(WP_Message *msg)
         }
     }
 
-    WP_ReplyToCommand(
-        msg,
-        cmdReply.ErrorCode == Monitor_Image_Error_Success,
-        false,
-        &cmdReply,
-        sizeof(cmdReply));
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
 
     return true;
 }
@@ -4471,12 +4461,7 @@ bool CLR_DBG_Debugger::Monitor_ImageErase(WP_Message *msg)
         }
     }
 
-    WP_ReplyToCommand(
-        msg,
-        cmdReply.ErrorCode == Monitor_Image_Error_Success,
-        false,
-        &cmdReply,
-        sizeof(cmdReply));
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
 
     return true;
 }
