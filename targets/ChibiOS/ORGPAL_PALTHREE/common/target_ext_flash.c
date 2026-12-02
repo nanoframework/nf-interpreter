@@ -178,8 +178,38 @@ static bool WaitReady(void)
     return true;
 }
 
+static bool ReadUnlocked(uint8_t *buf, uint32_t addr, uint32_t size);
+
+static bool IsBlankUnlocked(uint32_t addr, uint32_t size)
+{
+    uint8_t buf[AT25SF641_PAGE_SIZE];
+
+    for (uint32_t end = addr + size; addr < end; addr += sizeof(buf))
+    {
+        if (!ReadUnlocked(buf, addr, sizeof(buf)))
+        {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < sizeof(buf); i++)
+        {
+            if (buf[i] != 0xFF)
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 static bool EraseUnlocked(uint32_t addr, bool is32kBlock)
 {
+    if (IsBlankUnlocked(addr, is32kBlock ? AT25SF641_BLOCK32_SIZE : AT25SF641_SUBSECTOR_SIZE))
+    {
+        return true;
+    }
+
     // send write enable
     dataBuffer_0[0] = WRITE_ENABLE_CMD;
     cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));

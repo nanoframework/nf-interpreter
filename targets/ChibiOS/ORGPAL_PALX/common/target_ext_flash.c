@@ -164,8 +164,38 @@ static bool InitUnlocked(void)
     return true;
 }
 
+static bool ReadUnlocked(uint8_t *pData, uint32_t readAddr, uint32_t size);
+
+static bool IsBlankUnlocked(uint32_t addr, uint32_t size)
+{
+    uint8_t buf[W25Q512_PAGE_SIZE];
+
+    for (uint32_t end = addr + size; addr < end; addr += sizeof(buf))
+    {
+        if (!ReadUnlocked(buf, addr, sizeof(buf)))
+        {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < sizeof(buf); i++)
+        {
+            if (buf[i] != 0xFF)
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
 static bool EraseUnlocked(uint32_t addr, bool is32kBlock)
 {
+    if (IsBlankUnlocked(addr, is32kBlock ? 0x8000U : W25Q512_SECTOR_SIZE))
+    {
+        return true;
+    }
+
     QSPI_CommandTypeDef s_command;
 
     s_command.InstructionMode = QSPI_INSTRUCTION_1_LINE;
