@@ -330,6 +330,9 @@ HRESULT CPU_SPI_nWrite_nRead(
 
         // clear the error state of the previous transfer
         palSpi->TransferFailed = false;
+#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
+        palSpi->AsyncTransferComplete = false;
+#endif
         ClearDmaError(palSpi->Driver);
 
         palSpi->BufferIs16bits = wrc.Bits16ReadWrite;
@@ -489,6 +492,14 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
         return failed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
     }
 
+#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
+    // SD card access may have released the bus before the managed caller checks its transfer.
+    if (palSpi->AsyncTransferComplete)
+    {
+        return palSpi->TransferFailed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
+    }
+#endif
+
     switch (palSpi->Driver->state)
     {
         default:
@@ -621,6 +632,10 @@ bool CPU_SPI_Uninitialize(uint8_t busIndex)
     spiStop(driver);
 
     palSpi->Driver = NULL;
+#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
+    palSpi->AsyncTransferComplete = false;
+    palSpi->TransferFailed = false;
+#endif
 
     spiReleaseBus(driver);
 
