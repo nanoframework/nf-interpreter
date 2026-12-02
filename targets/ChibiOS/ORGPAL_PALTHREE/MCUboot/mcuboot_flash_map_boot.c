@@ -176,6 +176,35 @@ int flash_area_write(const struct flash_area *area, uint32_t off, const void *sr
     return -1;
 }
 
+// Skip erasing an already blank block: on the external flash it costs ~450 ms per 32 kB block
+static bool ext_flash_is_blank(uint32_t addr, uint32_t len)
+{
+    uint8_t buf[256];
+
+    while (len > 0)
+    {
+        uint32_t chunk = len < sizeof(buf) ? len : sizeof(buf);
+
+        if (!AT25SF641_Read(buf, addr, chunk))
+        {
+            return false;
+        }
+
+        for (uint32_t i = 0; i < chunk; i++)
+        {
+            if (buf[i] != 0xFF)
+            {
+                return false;
+            }
+        }
+
+        addr += chunk;
+        len -= chunk;
+    }
+
+    return true;
+}
+
 int flash_area_erase(const struct flash_area *area, uint32_t off, uint32_t len)
 {
     if (!flash_area_range_is_valid(area, off, len))
@@ -210,7 +239,8 @@ int flash_area_erase(const struct flash_area *area, uint32_t off, uint32_t len)
 
         while (erase_addr < end)
         {
-            if (!AT25SF641_Erase(erase_addr, use32kBlock))
+            if (!ext_flash_is_blank(erase_addr, MCUBOOT_EXTERNAL_FLASH_SECTOR_SIZE) &&
+                !AT25SF641_Erase(erase_addr, use32kBlock))
             {
                 return -1;
             }
