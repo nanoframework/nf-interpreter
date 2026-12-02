@@ -177,9 +177,6 @@
                 },
                 {
                     "text": "file <path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.elf"
-                },
-                {
-                    "text": "thbreak main"
                 }
             ],
             "logging": {
