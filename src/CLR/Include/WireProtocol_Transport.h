@@ -54,6 +54,13 @@ extern "C"
     uint8_t WP_Serial_TransmitMessage(WP_Message *message);
     void WP_Serial_CheckAvailableIncomingData(void);
 
+    ///
+    /// @brief true if the serial channel can be read right now (e.g. USB connected to a host).
+    /// When it's not, and there is no network client, the receive waits on the network listener instead of
+    /// returning at once. The default implementation (weak) always returns true.
+    ///
+    bool WP_Serial_IsReady(void);
+
     //////////////////////////////////////////
     // transmission lock (has to be implemented by the platform HAL when the network channel is enabled)
 

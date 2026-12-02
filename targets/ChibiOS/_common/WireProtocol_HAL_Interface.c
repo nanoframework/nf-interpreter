@@ -43,6 +43,14 @@ void WP_Serial_ReceiveBytes(uint8_t **ptr, uint32_t *size)
     }
 }
 
+#if (HAL_USE_SERIAL_USB == TRUE)
+bool WP_Serial_IsReady(void)
+{
+    // reading from a USB port that isn't connected to a host returns at once
+    return SERIAL_DRIVER.config->usbp->state == USB_ACTIVE;
+}
+#endif
+
 uint8_t WP_Serial_TransmitMessage(WP_Message *message)
 {
     uint32_t writeResult;
