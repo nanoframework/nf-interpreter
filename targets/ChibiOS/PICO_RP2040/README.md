@@ -57,6 +57,8 @@ In the table below, **Bus** is the hardware peripheral number and **SPI** is the
 | 1 | SPI2 | MOSI | GP11 | 15 |
 | 1 | SPI2 | MISO | GP12 | 16 |
 
+Opening an SPI device reserves its bus pins until the last device on that bus is closed.
+
 ```csharp
 // SPI0 example
 var settings = new SpiConnectionSettings(1, chipSelectPin);  // nanoFramework SPI1 = hardware SPI0

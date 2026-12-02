@@ -283,6 +283,11 @@ if(NF_FEATURE_HAS_SDCARD)
 
     message(STATUS "Support for SD Card is included")
 
+    set(API_System.IO.FileSystem ON CACHE INTERNAL "FileSystem required for SD Card")
+    if(RTOS_CHIBIOS_CHECK AND TARGET_BOARD MATCHES "^PICO(_RP2040|2_RP2350)(_W)?$")
+        set(API_System.Device.Spi ON CACHE INTERNAL "SPI required for Pico SD Card")
+    endif()
+
 else()
     message(STATUS "Support for SD Card **IS NOT** included")
 endif()

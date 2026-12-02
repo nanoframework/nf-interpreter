@@ -71,10 +71,18 @@ struct NF_PAL_SPI
                 palClearPad(IOPORT1, spiDeviceConfig.DeviceChipSelect);                                                \
             }                                                                                                          \
         }                                                                                                              \
+    }                                                                                                                  \
+    void GetPins_SPI##num(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi)                                               \
+    {                                                                                                                  \
+        clk = sck_pin;                                                                                                 \
+        miso = miso_pin;                                                                                               \
+        mosi = mosi_pin;                                                                                               \
     }
 
 void ConfigPins_SPI0(const SPI_DEVICE_CONFIGURATION &spiDeviceConfig);
 void ConfigPins_SPI1(const SPI_DEVICE_CONFIGURATION &spiDeviceConfig);
+void GetPins_SPI0(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi);
+void GetPins_SPI1(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi);
 
 #else
 

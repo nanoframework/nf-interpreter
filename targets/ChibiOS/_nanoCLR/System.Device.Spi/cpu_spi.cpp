@@ -59,21 +59,12 @@ NF_PAL_SPI SPI1_PAL;
 
 #define RP_SPI_PERI_CLK 125000000
 
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
-void GetPins_SPI0(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi);
-void GetPins_SPI1(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi);
-#endif
-
 // Tidy up after completing tranfer
 // CAUTION: has to be called from thread context, never from an ISR!
 // spiReleaseBus() unlocks a mutex which is owned by the thread that acquired the bus, so calling it
 // from an ISR would operate on whatever thread happens to be running at that moment.
 static void CompleteTranfer(NF_PAL_SPI *palSpi)
 {
-#if !defined(NF_CHIBIOS_PICO_SDCARD) || !NF_CHIBIOS_PICO_SDCARD
-    spiUnselect(palSpi->Driver);
-#endif
-
     if (palSpi->TransferFailed)
     {
         // DMA error: stop the driver
@@ -330,9 +321,7 @@ HRESULT CPU_SPI_nWrite_nRead(
 
         // clear the error state of the previous transfer
         palSpi->TransferFailed = false;
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
         palSpi->AsyncTransferComplete = false;
-#endif
         ClearDmaError(palSpi->Driver);
 
         palSpi->BufferIs16bits = wrc.Bits16ReadWrite;
@@ -364,10 +353,6 @@ HRESULT CPU_SPI_nWrite_nRead(
         }
 
         spiStart(palSpi->Driver, &palSpi->Configuration);
-#if !defined(NF_CHIBIOS_PICO_SDCARD) || !NF_CHIBIOS_PICO_SDCARD
-        spiSelect(palSpi->Driver);
-#endif
-
         palSpi->ChipSelect = wrc.DeviceChipSelect;
         if (wrc.DeviceChipSelect >= 0)
         {
@@ -413,12 +398,12 @@ HRESULT CPU_SPI_nWrite_nRead(
             bool failed = DmaErrorOccurred(palSpi->Driver);
             palSpi->TransferFailed = failed;
 
-            CompleteTranfer(palSpi);
-
             if (wrc.DeviceChipSelect >= 0)
             {
                 CPU_GPIO_SetPinState(wrc.DeviceChipSelect, (GpioPinValue)!wrc.ChipSelectActiveState);
             }
+
+            CompleteTranfer(palSpi);
 
             if (failed)
             {
@@ -492,13 +477,11 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
         return failed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
     }
 
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
-    // SD card access may have released the bus before the managed caller checks its transfer.
+    // Another user of the bus may have released it before the caller checks the transfer.
     if (palSpi->AsyncTransferComplete)
     {
         return palSpi->TransferFailed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
     }
-#endif
 
     switch (palSpi->Driver->state)
     {
@@ -632,10 +615,8 @@ bool CPU_SPI_Uninitialize(uint8_t busIndex)
     spiStop(driver);
 
     palSpi->Driver = NULL;
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
     palSpi->AsyncTransferComplete = false;
     palSpi->TransferFailed = false;
-#endif
 
     spiReleaseBus(driver);
 
@@ -670,7 +651,6 @@ HRESULT CPU_SPI_Add_Device(const SPI_DEVICE_CONFIGURATION &spiDeviceConfig, uint
 
 void CPU_SPI_GetPins(uint32_t busIndex, GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi)
 {
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
     clk = (GPIO_PIN)-1;
     miso = (GPIO_PIN)-1;
     mosi = (GPIO_PIN)-1;
@@ -690,12 +670,6 @@ void CPU_SPI_GetPins(uint32_t busIndex, GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN 
         default:
             break;
     }
-#else
-    (void)busIndex;
-    clk = (GPIO_PIN)-1;
-    miso = (GPIO_PIN)-1;
-    mosi = (GPIO_PIN)-1;
-#endif
 }
 
 HRESULT CPU_SPI_MinClockFrequency(uint32_t spiBus, int32_t *frequency)

@@ -14,8 +14,8 @@
 #include <nanoHAL_ConfigurationManager.h>
 #include <nanoHAL_StorageOperation.h>
 #include <nanoHAL_Graphics.h>
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
-extern "C" void SdCardUninitialize();
+#if HAL_USE_MMC_SPI
+extern "C" void SdCardShutdown();
 #endif
 
 #if (HAL_USE_CAN == TRUE)
@@ -191,11 +191,11 @@ void nanoHAL_Uninitialize(bool isPoweringDown)
     // Network_Uninitialize();
 #endif
 
-    FileSystemVolumeList::UninitializeVolumes();
-
-#if defined(NF_CHIBIOS_PICO_SDCARD) && NF_CHIBIOS_PICO_SDCARD
-    SdCardUninitialize();
+#if HAL_USE_MMC_SPI
+    SdCardShutdown();
 #endif
+
+    FileSystemVolumeList::UninitializeVolumes();
 
     BlockStorageList_UnInitializeDevices();
 
