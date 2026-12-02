@@ -29,6 +29,8 @@ static volatile WP_ActiveChannel s_activeChannel = WP_ActiveChannel_None;
 
 #if WP_NETWORK_ENABLED
 
+static bool s_serialWasReady = false;
+
 // returns true if the channel changed
 static bool SwitchChannel(WP_ActiveChannel channel)
 {
@@ -60,8 +62,29 @@ void WP_ReceiveBytes(uint8_t **ptr, uint32_t *size)
 #if WP_NETWORK_ENABLED
 
     // drives the network state machine (accept, takeover, discovery)
-    // when the network is the only channel this is also where the thread waits for a client
-    bool newClient = WP_Network_Poll(WP_SERIAL_ENABLED ? 0 : 100);
+    // when the serial channel can't be read (or isn't there) this is also where the thread waits for a client
+    bool serialReady = WP_SERIAL_ENABLED && WP_Serial_IsReady();
+
+    bool resetRequested = false;
+
+    if (serialReady != s_serialWasReady)
+    {
+        s_serialWasReady = serialReady;
+
+        if (s_activeChannel != WP_ActiveChannel_Network)
+        {
+            WP_Message_ResetReception();
+            resetRequested = true;
+        }
+    }
+
+    bool newClient = WP_Network_Poll(serialReady ? 0 : 100);
+
+    if (resetRequested)
+    {
+        // the reset takes effect on the next iteration of the receive state machine, anything read now would be lost
+        return;
+    }
 
     if (WP_Network_IsConnected())
     {
@@ -90,6 +113,14 @@ void WP_ReceiveBytes(uint8_t **ptr, uint32_t *size)
 #endif
 
 #if WP_SERIAL_ENABLED
+
+#if WP_NETWORK_ENABLED
+    if (!serialReady)
+    {
+        // nothing to read from
+        return;
+    }
+#endif
 
     WP_Serial_ReceiveBytes(ptr, size);
 
@@ -159,4 +190,9 @@ void WP_Transport_DropClient(void)
 // provided as weak to be replaced by actual implementation by the platform HAL, when required
 __nfweak void WP_Serial_CheckAvailableIncomingData(void)
 {
+}
+
+__nfweak bool WP_Serial_IsReady(void)
+{
+    return true;
 }
