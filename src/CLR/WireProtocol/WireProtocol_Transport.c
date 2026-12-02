@@ -65,14 +65,26 @@ void WP_ReceiveBytes(uint8_t **ptr, uint32_t *size)
     // when the serial channel can't be read (or isn't there) this is also where the thread waits for a client
     bool serialReady = WP_SERIAL_ENABLED && WP_Serial_IsReady();
 
+    bool resetRequested = false;
+
     if (serialReady != s_serialWasReady)
     {
-        // serial port connected or disconnected: a message cut in half doesn't continue on the other side
         s_serialWasReady = serialReady;
-        WP_Message_ResetReception();
+
+        if (s_activeChannel != WP_ActiveChannel_Network)
+        {
+            WP_Message_ResetReception();
+            resetRequested = true;
+        }
     }
 
     bool newClient = WP_Network_Poll(serialReady ? 0 : 100);
+
+    if (resetRequested)
+    {
+        // the reset takes effect on the next iteration of the receive state machine, anything read now would be lost
+        return;
+    }
 
     if (WP_Network_IsConnected())
     {
