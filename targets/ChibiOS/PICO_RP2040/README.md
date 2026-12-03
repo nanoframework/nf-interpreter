@@ -97,9 +97,10 @@ storage remains available as `I:\`. SPI bus IDs are 1-based; use `spiBus = 2`
 for SPI2 (GP10/GP11/GP12), with a separate CS pin such as GP13.
 
 The SPI bus can be shared with other full-duplex SPI devices using distinct CS
-pins. Do not use its bus pins, the card's CS pin, or its optional detect pin as
-GPIO while the card object is alive. On W boards, do not use the WiFi pins
-GP23, GP24, GP25 or GP29 for CS or card detection.
+pins. If the bus was opened first by a half-duplex device, close that device
+before opening the card. Do not use its bus pins, the card's CS pin, or its
+optional detect pin as GPIO while the card object is alive. On W boards, do
+not use the WiFi pins GP23, GP24, GP25 or GP29 for CS or card detection.
 
 An optional `CardDetectParameters` argument enables card-detect events,
 `IsCardDetected`, and automatic mounting/unmounting on insertion/removal.

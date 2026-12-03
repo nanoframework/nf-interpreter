@@ -10,6 +10,10 @@
 #include <hal.h>
 #include <targetPAL.h>
 
+#if defined(RP_SPI_USE_SPI0) || defined(RP_SPI_USE_SPI1)
+struct NF_PAL_SPI_DEVICE;
+#endif
+
 // struct representing the SPI bus
 struct NF_PAL_SPI
 {
@@ -26,6 +30,10 @@ struct NF_PAL_SPI
     // thread that started the async transfer in progress, NULL if there is none
     // an async transfer keeps holding the bus until it completes and the bus can only be released by this thread
     thread_t *AsyncOwner;
+
+#if defined(RP_SPI_USE_SPI0) || defined(RP_SPI_USE_SPI1)
+    NF_PAL_SPI_DEVICE *AsyncDevice;
+#endif
 
     // set from the SPI completion callback (ISR context) when an async transfer completes
     volatile bool AsyncTransferComplete;
@@ -49,7 +57,7 @@ struct NF_PAL_SPI
 #if defined(RP_SPI_USE_SPI0) || defined(RP_SPI_USE_SPI1)
 
 // RP2040 SPI pin configuration macro.
-// Configure SCK, MOSI, MISO pins with SPI alternate function and CS as GPIO output.
+// Configure SCK, MOSI and MISO pins with the SPI alternate function.
 #define SPI_CONFIG_PINS(num, sck_pin, miso_pin, mosi_pin)                                                              \
     void ConfigPins_SPI##num(const SPI_DEVICE_CONFIGURATION &spiDeviceConfig)                                          \
     {                                                                                                                  \
@@ -58,18 +66,6 @@ struct NF_PAL_SPI
         if (spiDeviceConfig.BusConfiguration != SpiBusConfiguration_HalfDuplex)                                        \
         {                                                                                                              \
             palSetPadMode(IOPORT1, miso_pin, PAL_MODE_ALTERNATE_SPI);                                                  \
-        }                                                                                                              \
-        if (spiDeviceConfig.DeviceChipSelect >= 0)                                                                     \
-        {                                                                                                              \
-            palSetPadMode(IOPORT1, spiDeviceConfig.DeviceChipSelect, PAL_MODE_OUTPUT_PUSHPULL);                        \
-            if (spiDeviceConfig.ChipSelectActiveState)                                                                 \
-            {                                                                                                          \
-                palSetPad(IOPORT1, spiDeviceConfig.DeviceChipSelect);                                                  \
-            }                                                                                                          \
-            else                                                                                                       \
-            {                                                                                                          \
-                palClearPad(IOPORT1, spiDeviceConfig.DeviceChipSelect);                                                \
-            }                                                                                                          \
         }                                                                                                              \
     }                                                                                                                  \
     void GetPins_SPI##num(GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi)                                               \

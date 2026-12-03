@@ -190,6 +190,12 @@ HRESULT Library_nf_sys_io_filesystem_nanoFramework_System_IO_FileSystem_SDCard::
         NANOCLR_SET_AND_LEAVE(CLR_E_PIN_UNAVAILABLE);
     }
 
+    if (GetNfPalfromBusIndex(bus - 1)->Driver != NULL &&
+        GetNfPalfromBusIndex(bus - 1)->BusConfiguration == SpiBusConfiguration_HalfDuplex)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
+
     if (GetNfPalfromBusIndex(bus - 1)->Driver == NULL &&
         (CPU_GPIO_PinIsBusy(clk) || CPU_GPIO_PinIsBusy(miso) || CPU_GPIO_PinIsBusy(mosi)))
     {

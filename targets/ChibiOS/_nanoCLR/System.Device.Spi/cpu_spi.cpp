@@ -57,6 +57,16 @@ NF_PAL_SPI SPI0_PAL;
 NF_PAL_SPI SPI1_PAL;
 #endif
 
+struct NF_PAL_SPI_DEVICE
+{
+    NF_PAL_SPI *Bus;
+    bool AsyncPending;
+    bool AsyncCompleted;
+    bool AsyncFailed;
+};
+
+static NF_PAL_SPI_DEVICE spiDevices[NUM_SPI_BUSES][MAX_SPI_DEVICES];
+
 #define RP_SPI_PERI_CLK 125000000
 
 // Tidy up after completing tranfer
@@ -104,6 +114,9 @@ static void CompleteAsyncTranfer(NF_PAL_SPI *palSpi)
 
     WaitAsyncTransfer(palSpi);
 
+    palSpi->AsyncDevice->AsyncFailed = palSpi->TransferFailed;
+    palSpi->AsyncDevice->AsyncCompleted = true;
+    palSpi->AsyncDevice = NULL;
     palSpi->AsyncOwner = NULL;
 
     CompleteTranfer(palSpi);
@@ -292,7 +305,8 @@ HRESULT CPU_SPI_nWrite_nRead(
 {
     NANOCLR_HEADER();
     {
-        NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+        NF_PAL_SPI_DEVICE *device = (NF_PAL_SPI_DEVICE *)deviceHandle;
+        NF_PAL_SPI *palSpi = device->Bus;
         bool sync = (wrc.callback == 0);
 
         // the driver is cleared when the bus is uninitialized
@@ -317,6 +331,13 @@ HRESULT CPU_SPI_nWrite_nRead(
             spiReleaseBus(driver);
 
             NANOCLR_SET_AND_LEAVE(CLR_E_OBJECT_DISPOSED);
+        }
+
+        if (!sync && device->AsyncPending)
+        {
+            // The previous operation still needs to consume its result.
+            spiReleaseBus(driver);
+            NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_OPERATION);
         }
 
         // clear the error state of the previous transfer
@@ -414,6 +435,9 @@ HRESULT CPU_SPI_nWrite_nRead(
         {
             // the bus stays held by this thread until the transfer completes (see CompleteAsyncTranfer)
             palSpi->AsyncTransferComplete = false;
+            device->AsyncPending = true;
+            device->AsyncCompleted = false;
+            palSpi->AsyncDevice = device;
             palSpi->AsyncOwner = chThdGetSelfX();
 
             if (palSpi->WriteSize != 0 && palSpi->ReadSize != 0)
@@ -458,29 +482,29 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
 {
     (void)busIndex;
 
-    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+    NF_PAL_SPI_DEVICE *device = (NF_PAL_SPI_DEVICE *)deviceHandle;
+    NF_PAL_SPI *palSpi = device->Bus;
 
-    if (palSpi->AsyncOwner != NULL)
+    if (device->AsyncPending)
     {
-        // async transfer in progress, or completed and still holding the bus
-        if (!palSpi->AsyncTransferComplete)
+        if (!device->AsyncCompleted && palSpi->AsyncDevice == device)
+        {
+            if (!palSpi->AsyncTransferComplete)
+            {
+                return SPI_OP_RUNNING;
+            }
+
+            // Only the thread that owns the bus can complete and release it.
+            CompleteAsyncTranfer(palSpi);
+        }
+
+        if (!device->AsyncCompleted)
         {
             return SPI_OP_RUNNING;
         }
 
-        // get the result before the bus is released
-        bool failed = palSpi->TransferFailed;
-
-        // completed: release the bus (only happens if the calling thread is the one that owns it)
-        CompleteAsyncTranfer(palSpi);
-
-        return failed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
-    }
-
-    // Another user of the bus may have released it before the caller checks the transfer.
-    if (palSpi->AsyncTransferComplete)
-    {
-        return palSpi->TransferFailed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
+        device->AsyncPending = false;
+        return device->AsyncFailed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
     }
 
     switch (palSpi->Driver->state)
@@ -502,11 +526,11 @@ void CPU_SPI_Wait_Busy(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
 {
     (void)sdev;
 
-    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+    NF_PAL_SPI_DEVICE *device = (NF_PAL_SPI_DEVICE *)deviceHandle;
 
-    if (palSpi != NULL)
+    if (device != NULL)
     {
-        CompleteAsyncTranfer(palSpi);
+        CompleteAsyncTranfer(device->Bus);
     }
 }
 
@@ -516,12 +540,21 @@ void CPU_SPI_Abort(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
 {
     (void)sdev;
 
-    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+    NF_PAL_SPI_DEVICE *device = (NF_PAL_SPI_DEVICE *)deviceHandle;
     bool aborted = false;
 
-    if (palSpi == NULL || palSpi->AsyncOwner != chThdGetSelfX())
+    if (device == NULL)
     {
-        // no async transfer in progress, or it belongs to another thread
+        return;
+    }
+
+    NF_PAL_SPI *palSpi = device->Bus;
+    if (palSpi->AsyncDevice != device || palSpi->AsyncOwner != chThdGetSelfX())
+    {
+        if (device->AsyncCompleted)
+        {
+            device->AsyncPending = false;
+        }
         return;
     }
 
@@ -554,6 +587,7 @@ void CPU_SPI_Abort(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
 
     // release the bus (and reset the driver)
     CompleteAsyncTranfer(palSpi);
+    device->AsyncPending = false;
 }
 
 bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDeviceConfig)
@@ -567,6 +601,7 @@ bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDev
                 ConfigPins_SPI0(spiDeviceConfig);
                 SPI0_PAL.Driver = &SPID0;
                 SPI0_PAL.ChipSelect = spiDeviceConfig.DeviceChipSelect;
+                SPI0_PAL.BusConfiguration = spiDeviceConfig.BusConfiguration;
             }
             break;
 #endif
@@ -577,6 +612,7 @@ bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDev
                 ConfigPins_SPI1(spiDeviceConfig);
                 SPI1_PAL.Driver = &SPID1;
                 SPI1_PAL.ChipSelect = spiDeviceConfig.DeviceChipSelect;
+                SPI1_PAL.BusConfiguration = spiDeviceConfig.BusConfiguration;
             }
             break;
 #endif
@@ -644,9 +680,27 @@ HRESULT CPU_SPI_Add_Device(const SPI_DEVICE_CONFIGURATION &spiDeviceConfig, uint
         return CLR_E_NOT_SUPPORTED;
     }
 
-    handle = (uint32_t)GetNfPalfromBusIndex(spiDeviceConfig.Spi_Bus);
+    NF_PAL_SPI *palSpi = GetNfPalfromBusIndex(spiDeviceConfig.Spi_Bus);
+    for (int i = 0; i < MAX_SPI_DEVICES; i++)
+    {
+        NF_PAL_SPI_DEVICE *device = &spiDevices[spiDeviceConfig.Spi_Bus][i];
+        if (device->Bus == NULL)
+        {
+            *device = {};
+            device->Bus = palSpi;
+            handle = (uint32_t)device;
+            return S_OK;
+        }
+    }
 
-    return S_OK;
+    return CLR_E_INDEX_OUT_OF_RANGE;
+}
+
+bool CPU_SPI_Remove_Device(uint32_t deviceHandle)
+{
+    NF_PAL_SPI_DEVICE *device = (NF_PAL_SPI_DEVICE *)deviceHandle;
+    *device = {};
+    return true;
 }
 
 void CPU_SPI_GetPins(uint32_t busIndex, GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN &mosi)
