@@ -214,7 +214,7 @@ HRESULT nanoSPI_ReserveBusPins(int spiBus, bool reserve)
         // if reserve , Check can reserve
         for (int i = 0; i < 3; i++)
         {
-            if (pins[0] != GPIO_PIN_NONE)
+            if (pins[i] != GPIO_PIN_NONE)
             {
                 if (CPU_GPIO_PinIsBusy(pins[i]))
                 {
@@ -231,6 +231,16 @@ HRESULT nanoSPI_ReserveBusPins(int spiBus, bool reserve)
         {
             if (CPU_GPIO_ReservePin(pins[i], reserve) == false)
             {
+                if (reserve)
+                {
+                    for (int j = 0; j < i; j++)
+                    {
+                        if (pins[j] != GPIO_PIN_NONE && !CPU_GPIO_ReservePin(pins[j], false))
+                        {
+                            debug_printf("Failed to release SPI bus pin %d\r\n", (int)pins[j]);
+                        }
+                    }
+                }
                 return CLR_E_INVALID_PARAMETER;
             }
         }
@@ -254,7 +264,7 @@ HRESULT nanoSPI_OpenDeviceEx(
     (void)altMosi;
 
     int deviceIndex;
-    uint32_t deviceHandle;
+    uint32_t deviceHandle = 0;
     HRESULT hr;
 
     if (spiDeviceConfig.Spi_Bus >= NUM_SPI_BUSES)
@@ -277,17 +287,23 @@ HRESULT nanoSPI_OpenDeviceEx(
     // Initialise Bus if not already initialised
     if (!spiconfig[spiDeviceConfig.Spi_Bus].spiBusInited)
     {
-        if (!CPU_SPI_Initialize(spiDeviceConfig.Spi_Bus, spiDeviceConfig))
-        {
-            return CLR_E_INVALID_PARAMETER;
-        }
-
         // Reserve pins used by SPI bus
         hr = nanoSPI_ReserveBusPins(spiDeviceConfig.Spi_Bus, true);
 
         if (hr != S_OK)
         {
             return hr;
+        }
+
+        if (!CPU_SPI_Initialize(spiDeviceConfig.Spi_Bus, spiDeviceConfig))
+        {
+            hr = nanoSPI_ReserveBusPins(spiDeviceConfig.Spi_Bus, false);
+            if (FAILED(hr))
+            {
+                debug_printf("Failed to release SPI bus pins: 0x%08x\r\n", (unsigned int)hr);
+                return hr;
+            }
+            return CLR_E_INVALID_PARAMETER;
         }
 
         spiconfig[spiDeviceConfig.Spi_Bus].spiBusInited = true;
@@ -316,24 +332,19 @@ HRESULT nanoSPI_OpenDeviceEx(
 
     if (hr != S_OK)
     {
-        spiconfig[spiDeviceConfig.Spi_Bus].deviceHandles[deviceIndex] = 0;
-        spiconfig[spiDeviceConfig.Spi_Bus].devicesInUse--;
-
-        // Unreserve CS pin
-        if (spiconfig[spiDeviceConfig.Spi_Bus].deviceConfig[deviceIndex].DeviceChipSelect >= 0)
-        {
-            CPU_GPIO_ReservePin(spiconfig[spiDeviceConfig.Spi_Bus].deviceConfig->DeviceChipSelect, false);
-        }
-
         // Last device on bus then close bus and also remove bus pin reserves
-        if (spiconfig[spiDeviceConfig.Spi_Bus].devicesInUse <= 0)
+        if (spiconfig[spiDeviceConfig.Spi_Bus].devicesInUse == 0)
         {
             // Uninitialise bus and reset init flag
             CPU_SPI_Uninitialize(spiDeviceConfig.Spi_Bus);
             spiconfig[spiDeviceConfig.Spi_Bus].spiBusInited = false;
 
             // Unreserve bus pins
-            nanoSPI_ReserveBusPins(spiDeviceConfig.Spi_Bus, false);
+            HRESULT releaseHr = nanoSPI_ReserveBusPins(spiDeviceConfig.Spi_Bus, false);
+            if (FAILED(releaseHr))
+            {
+                debug_printf("Failed to release SPI bus pins: 0x%08x\r\n", (unsigned int)releaseHr);
+            }
         }
 
         // free SPI device, if we ever got a valid handle
@@ -352,6 +363,18 @@ HRESULT nanoSPI_OpenDeviceEx(
         {
             // Failed to reserve CS pin
             CPU_SPI_Remove_Device(deviceHandle);
+
+            if (spiconfig[spiDeviceConfig.Spi_Bus].devicesInUse == 0)
+            {
+                CPU_SPI_Uninitialize(spiDeviceConfig.Spi_Bus);
+                spiconfig[spiDeviceConfig.Spi_Bus].spiBusInited = false;
+                hr = nanoSPI_ReserveBusPins(spiDeviceConfig.Spi_Bus, false);
+                if (FAILED(hr))
+                {
+                    debug_printf("Failed to release SPI bus pins: 0x%08x\r\n", (unsigned int)hr);
+                    return hr;
+                }
+            }
 
             return CLR_E_FAIL;
         }
