@@ -60,6 +60,12 @@ void Events_WakeupWait(uint32_t timeoutMilliseconds)
         delay = ticks >= portMAX_DELAY ? portMAX_DELAY - 1 : (TickType_t)ticks;
     }
 
+    if (wakeupSemaphore == nullptr)
+    {
+        vTaskDelay(1);
+        return;
+    }
+
     (void)xSemaphoreTake(wakeupSemaphore, delay);
 }
 

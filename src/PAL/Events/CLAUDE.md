@@ -40,7 +40,8 @@
 - Sleeping the CPU belongs to the RTOS idle thread, which knows about every thread and timer. There is no
   `CPU_Sleep` call from the CLR.
 - ChibiOS: `CORTEX_ENABLE_WFI_IDLE`. ThreadX: `TX_ENABLE_WFI` (ticks are still periodic). NXP FreeRTOS:
-  `configUSE_TICKLESS_IDLE`. CC3220: Power policy.
+  `configUSE_TICKLESS_IDLE`. CC3220: Power policy with LPDS disallowed
+  (it would lose other GPIO interrupts).
 - STM32 non-RTM builds set the debug-in-sleep bit, otherwise WFI breaks SWD debugging.
 - ESP32: dynamic frequency scaling is always on; automatic light sleep is opt-in
   (`NF_ESP32_AUTO_LIGHT_SLEEP`) as it drops USB and can lose UART characters. The UART driver doesn't lock APB
