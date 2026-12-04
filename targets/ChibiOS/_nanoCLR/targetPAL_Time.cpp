@@ -52,7 +52,10 @@ void Time_SetCompare ( uint64_t compareValueTicks )
     }
     else
     {
-        if (HAL_Time_CurrentSysTicks() >= compareValueTicks)
+        // read once, so the subtraction below can't underflow
+        uint64_t now = HAL_Time_CurrentSysTicks();
+
+        if (now >= compareValueTicks)
         { 
             // already missed the event, dequeue and execute immediately
             // can't call chVTSet with 'immediate delay value', so use value 1 to get it executed ASAP
@@ -62,18 +65,11 @@ void Time_SetCompare ( uint64_t compareValueTicks )
         {
             // compareValueTicks is the time (in sys ticks) that is being requested to fire an HAL_COMPLETION::DequeueAndExec()
             // need to subtract the current system time to set when the timer will fire
-        	// compareValueTicks is in CMSIS ticks (which equals to ms), so we use TIME_MS2I only to round
-        	compareValueTicks -= HAL_Time_CurrentSysTicks();
-            uint64_t delay = TIME_MS2I(compareValueTicks);
-            
-            // make sure that chVTSet does not get called with zero delay            
-            if (delay == 0) 
-            {
-                // compare value is 0 so dequeue and execute immediately
-                // no need to call the timer
-                HAL_COMPLETION::DequeueAndExec();
-                return;
-            }
+            compareValueTicks -= now;
+
+            // if clamped, the timer fires early and DequeueAndExec() sets it again
+            sysinterval_t delay =
+                compareValueTicks > TIME_MAX_INTERVAL ? TIME_MAX_INTERVAL : (sysinterval_t)compareValueTicks;
 
             // no need to stop the timer if it's running because the API does it anyway
             chVTSet(&nextEventTimer, delay, NextEventTimer_Callback, nextEventCallbackDummyArg);

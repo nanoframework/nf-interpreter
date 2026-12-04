@@ -167,6 +167,10 @@ const char* HAL_Time_CurrentDateTimeToString()
 
 uint64_t CPU_MillisecondsToTicks(uint64_t ticks)
 {
+#if (CH_CFG_ST_FREQUENCY % 1000) == 0
+    return ticks * (uint64_t)(CH_CFG_ST_FREQUENCY / 1000);
+#else
     // this is a rewrite of ChibiOS TIME_MS2I(n) macro because it will overflow if doing the math using uint32_t
     return (((ticks * (uint64_t)CH_CFG_ST_FREQUENCY) + 999) / (uint64_t)1000);
+#endif
 }

@@ -158,5 +158,5 @@ const char* HAL_Time_CurrentDateTimeToString()
 
 uint64_t CPU_MillisecondsToTicks(uint64_t ticks)
 {
-    return ticks * portTICK_PERIOD_MS;
+    return (ticks * (uint64_t)configTICK_RATE_HZ) / 1000;
 }

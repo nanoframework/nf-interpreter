@@ -19,7 +19,8 @@ extern "C"
     // Converts FreeRTOS Tickcount to .NET ticks (100 nanoseconds)
     inline __attribute__((always_inline)) uint64_t HAL_Time_SysTicksToTime(uint64_t sysTicks)
     {
-        return sysTicks * configTICK_RATE_HZ * 1000;
+        return (10000000 % configTICK_RATE_HZ) == 0 ? sysTicks * (uint64_t)(10000000 / configTICK_RATE_HZ)
+                                                    : (sysTicks * 10000000) / configTICK_RATE_HZ;
     }
 
 #ifdef __cplusplus
