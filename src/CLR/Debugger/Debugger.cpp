@@ -604,6 +604,8 @@ bool CLR_DBG_Debugger::Monitor_Ping(WP_Message *msg)
         }
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     return true;
 }
 
@@ -1271,6 +1273,8 @@ bool CLR_DBG_Debugger::Monitor_Reboot(WP_Message *msg)
         g_CLR_RT_ExecutionEngine.m_iReboot_Options = cmd->m_flags;
 
         CLR_EE_DBG_SET(RebootPending);
+
+        ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
     }
 
     return true;
@@ -1548,10 +1552,8 @@ bool CLR_DBG_Debugger::Debugging_Execution_ChangeConditions(WP_Message *msg)
         // update conditions
         g_CLR_RT_ExecutionEngine.m_iDebugger_Conditions = newConditions;
 
-#ifdef VIRTTUAL_DEVICE
         // fire event with update on debugger activity
         ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
-#endif // VIRTTUAL_DEVICE
     }
 
     return true;
@@ -1900,7 +1902,7 @@ bool CLR_DBG_Debugger::Debugging_UpgradeToSsl(WP_Message *msg)
 
     WP_ReplyToCommand(msg, true, true, &reply, sizeof(CLR_DBG_Commands::Debugging_UpgradeToSsl::Reply));
 
-    Events_WaitForEvents(0, 300);
+    PLATFORM_DELAY(300);
 
     return true == DebuggerPort_UpgradeToSsl(HalSystemConfig.DebuggerPort, cmd->m_flags);
 }
@@ -2353,6 +2355,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_CreateEx(WP_Message *msg)
         cmdReply.m_pid = -1;
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(CLR_DBG_Commands::Debugging_Thread_CreateEx::Reply));
 
     return true;
@@ -2420,6 +2424,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Kill(WP_Message *msg)
         cmdReply.m_result = 0;
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(CLR_DBG_Commands::Debugging_Thread_Kill::Reply));
 
     return true;
@@ -2437,6 +2443,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Suspend(WP_Message *msg)
         th->Suspend();
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, th != nullptr, false, nullptr, 0);
 
     return true;
@@ -2453,6 +2461,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Resume(WP_Message *msg)
     {
         th->Resume();
     }
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 
     WP_ReplyToCommand(msg, th != nullptr, false, nullptr, 0);
 
@@ -2609,6 +2619,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Unwind(WP_Message *msg)
 
         us.SetPhase(CLR_RT_Thread::UnwindStack::p_2_RunningFinallys_0);
     }
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 
     WP_ReplyToCommand(msg, true, false, nullptr, 0);
 

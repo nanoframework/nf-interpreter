@@ -6,7 +6,9 @@
 
 #include "stdafx.h"
 #include <Win32TimerQueue.h>
-#include <semaphore>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 
 static std::unique_ptr<Microsoft::Win32::Timer> boolEventsTimer = nullptr;
 static bool *saveTimerCompleteFlag = nullptr;
@@ -45,67 +47,95 @@ void Events_SetBoolTimer(bool *timerCompleteFlag, uint32_t millisecondsFromNow)
     }
 }
 
-// semaphore, condition variable and flags for CLR's global events state
-static std::binary_semaphore EventsSemaphore(1);
+// mutex, condition variable and flags for CLR's global events state
+static std::mutex EventsMutex;
 static std::condition_variable EventsConditionVar;
 static uint32_t SystemEvents;
+static bool WakeupPending;
+
+bool Events_WakeupInitialize()
+{
+    return true;
+}
+
+void Events_WakeupSignal()
+{
+    {
+        std::lock_guard<std::mutex> lock(EventsMutex);
+        WakeupPending = true;
+    }
+
+    EventsConditionVar.notify_all();
+}
+
+void Events_WakeupWait(uint32_t timeoutMilliseconds)
+{
+    std::unique_lock<std::mutex> lock(EventsMutex);
+    auto signalled = [] { return WakeupPending; };
+
+    if (timeoutMilliseconds == EVENTS_TIMEOUT_INFINITE)
+    {
+        EventsConditionVar.wait(lock, signalled);
+    }
+    else
+    {
+        EventsConditionVar.wait_until(
+            lock,
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds),
+            signalled);
+    }
+
+    WakeupPending = false;
+}
 
 bool Events_Initialize()
 {
     Events_Initialize_Platform();
 
-    EventsSemaphore.acquire();
+    std::lock_guard<std::mutex> lock(EventsMutex);
 
     SystemEvents = 0;
 
-    EventsSemaphore.release();
-
-    return TRUE;
+    return Events_WakeupInitialize();
 }
 
 bool Events_Uninitialize()
 {
-    EventsSemaphore.acquire();
+    std::lock_guard<std::mutex> lock(EventsMutex);
 
     SystemEvents = 0;
-
-    EventsSemaphore.release();
 
     return TRUE;
 }
 
 void Events_Set(UINT32 Events)
 {
-    EventsSemaphore.acquire();
+    {
+        std::lock_guard<std::mutex> lock(EventsMutex);
+        SystemEvents |= Events;
+    }
 
-    SystemEvents |= Events;
-
-    EventsSemaphore.release();
-
-    EventsConditionVar.notify_all();
+    Events_WakeupSignal();
 }
 
 uint32_t Events_Get(UINT32 EventsOfInterest)
 {
-    EventsSemaphore.acquire();
+    std::lock_guard<std::mutex> lock(EventsMutex);
 
     auto retVal = SystemEvents & EventsOfInterest;
     SystemEvents &= ~EventsOfInterest;
-
-    EventsSemaphore.release();
 
     return retVal;
 }
 
 void Events_Clear(UINT32 Events)
 {
-    EventsSemaphore.acquire();
+    {
+        std::lock_guard<std::mutex> lock(EventsMutex);
+        SystemEvents &= ~Events;
+    }
 
-    SystemEvents &= ~Events;
-
-    EventsSemaphore.release();
-
-    EventsConditionVar.notify_all();
+    Events_WakeupSignal();
 }
 
 uint32_t Events_MaskedRead(uint32_t Events)
@@ -113,42 +143,31 @@ uint32_t Events_MaskedRead(uint32_t Events)
     return SystemEvents & Events;
 }
 
-// block this thread and wake up when at least one of the requested events is set or a timeout occurs...
+// blocks at most once, until a wake signal or the timeout
 uint32_t Events_WaitForEvents(uint32_t powerLevel, uint32_t wakeupSystemEvents, uint32_t timeoutMilliseconds)
 {
-    (void)powerLevel; // Assuming powerLevel is not used in this context
+    (void)powerLevel;
 
-    auto startTime = std::chrono::steady_clock::now();
-    auto endTime = startTime + std::chrono::milliseconds(timeoutMilliseconds);
-    bool timeout = false;
+    uint32_t events = Events_MaskedRead(wakeupSystemEvents);
 
-    while (true)
+    if (events || CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending))
     {
-        // Attempt to acquire the semaphore with a short wait to poll the condition
-        if (EventsSemaphore.try_acquire_for(std::chrono::milliseconds(10)))
-        {
-            if (CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending) || (wakeupSystemEvents & SystemEvents) != 0)
-            {
-                // Condition met or special case encountered, break the loop
-                // Release the semaphore before breaking
-                EventsSemaphore.release();
-                break;
-            }
-
-            // Release the semaphore if condition not met
-            EventsSemaphore.release();
-        }
-
-        if (std::chrono::steady_clock::now() >= endTime)
-        {
-            timeout = true;
-
-            // Exit the loop if timeout reached
-            break;
-        }
+        return events;
     }
 
-    return timeout ? 0 : SystemEvents & wakeupSystemEvents;
+    bool ranContinuation = false;
+
+    while (HAL_CONTINUATION::Dequeue_And_Execute())
+    {
+        ranContinuation = true;
+    }
+
+    if (!ranContinuation)
+    {
+        Events_WakeupWait(timeoutMilliseconds);
+    }
+
+    return Events_MaskedRead(wakeupSystemEvents);
 }
 
 void Events_SetCallback(set_Event_Callback pfn, void *arg)

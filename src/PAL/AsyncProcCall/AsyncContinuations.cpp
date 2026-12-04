@@ -33,6 +33,8 @@ void HAL_CONTINUATION::Enqueue()
         g_HAL_Continuation_List.LinkAtBack(this);
 
         GLOBAL_UNLOCK();
+
+        Events_WakeupSignal();
     }
 }
 

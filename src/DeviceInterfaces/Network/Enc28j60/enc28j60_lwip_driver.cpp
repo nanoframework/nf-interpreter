@@ -109,14 +109,11 @@ err_t enc28j60_ethhw_init(netif *myNetIf)
 void lwip_interrupt_continuation()
 {
     NATIVE_PROFILE_PAL_NETWORK();
-    GLOBAL_LOCK();
 
     if (!InterruptTaskContinuation.IsLinked())
     {
         InterruptTaskContinuation.Enqueue();
     }
-
-    GLOBAL_UNLOCK();
 }
 
 uint64_t Delta64(uint64_t milliSecFromNow)

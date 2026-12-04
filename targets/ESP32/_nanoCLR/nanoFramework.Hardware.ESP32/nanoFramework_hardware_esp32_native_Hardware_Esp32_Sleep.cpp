@@ -282,6 +282,7 @@ HRESULT Library_nanoFramework_hardware_esp32_native_nanoFramework_Hardware_Esp32
     CLR_EE_DBG_SET(RebootPending);
     // ... reboot CLR so execution ends gracefully ...
     CLR_EE_REBOOT_CLR;
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
     // ... and set power level to OFF
     g_CLR_HW_Hardware.m_powerLevel = PowerLevel__Off;
 

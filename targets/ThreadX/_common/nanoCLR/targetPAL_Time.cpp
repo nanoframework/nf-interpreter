@@ -47,50 +47,26 @@ HRESULT Time_Uninitialize()
 
 void Time_SetCompare(uint64_t compareValueTicks)
 {
-    if (compareValueTicks == 0)
+    // need to stop the timer first
+    tx_timer_deactivate(&nextEventTimer);
+
+    if (compareValueTicks != HAL_COMPLETION_IDLE_VALUE)
     {
-        // compare value is 0 so dequeue and schedule immediately
-        // need to stop the timer first
-        tx_timer_deactivate(&nextEventTimer);
+        // read once, so the subtraction below can't underflow
+        uint64_t now = HAL_Time_CurrentSysTicks();
+
         // can't call tx_timer_change with 'immediate delay value', so use value 1 to get it executed ASAP
-        tx_timer_change(&nextEventTimer, 1, 0);
+        ULONG delay = 1;
+
+        if (compareValueTicks > now)
+        {
+            compareValueTicks -= now;
+
+            // if clamped, the timer fires early and DequeueAndExec() sets it again
+            delay = compareValueTicks >= TX_WAIT_FOREVER ? TX_WAIT_FOREVER - 1 : (ULONG)compareValueTicks;
+        }
+
+        tx_timer_change(&nextEventTimer, delay, 0);
         tx_timer_activate(&nextEventTimer);
-    }
-    else if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
-    {
-        // wait for infinity, don't need to do anything here
-    }
-    else
-    {
-        if (HAL_Time_CurrentSysTicks() >= compareValueTicks)
-        {
-            // already missed the event, dequeue and execute immediately
-            // need to stop the timer first
-            tx_timer_deactivate(&nextEventTimer);
-            // can't call tx_timer_change with 'immediate delay value', so use value 1 to get it executed ASAP
-            tx_timer_change(&nextEventTimer, 1, 0);
-            tx_timer_activate(&nextEventTimer);
-        }
-        else
-        {
-            // compareValueTicks is the time (in sys ticks) that is being requested to fire an
-            // HAL_COMPLETION::DequeueAndExec() need to subtract the current system time to set when the timer will fire
-            // compareValueTicks is in CMSIS ticks (which equals to ms)
-            compareValueTicks -= HAL_Time_CurrentSysTicks();
-
-            // make sure that chVTSet does not get called with zero delay
-            if (compareValueTicks == 0)
-            {
-                // compare value is 0 so dequeue and execute immediately
-                // no need to call the timer
-                HAL_COMPLETION::DequeueAndExec();
-                return;
-            }
-
-            // need to stop the timer first
-            tx_timer_deactivate(&nextEventTimer);
-            tx_timer_change(&nextEventTimer, compareValueTicks, 0);
-            tx_timer_activate(&nextEventTimer);
-        }
     }
 }

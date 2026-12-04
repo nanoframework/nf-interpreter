@@ -133,8 +133,6 @@ struct HAL_COMPLETION : public HAL_CONTINUATION
     static void InitializeList();
 
     static void DequeueAndExec();
-
-    static void WaitForInterrupts(uint64_t expireTimeInSysTicks, uint32_t sleepLevel, uint64_t wakeEvents);
 };
 
 //--//

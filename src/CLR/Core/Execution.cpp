@@ -306,6 +306,8 @@ void CLR_RT_ExecutionEngine::Reboot(uint16_t rebootOptions)
     // apply reboot options and set reboot pending flag
     g_CLR_RT_ExecutionEngine.m_iReboot_Options = rebootOptions;
     CLR_EE_DBG_SET(RebootPending);
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 }
 
 CLR_INT64 CLR_RT_ExecutionEngine::GetUptime()
@@ -1574,6 +1576,7 @@ void CLR_RetrieveCurrentMethod(CLR_UINT32 &assmIndex, CLR_UINT32 &methodIndex)
 void CLR_SoftReboot()
 {
     CLR_EE_DBG_SET(RebootPending);
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 }
 
 void CLR_DebuggerBreak()
@@ -1804,12 +1807,7 @@ CLR_UINT32 CLR_RT_ExecutionEngine::WaitForActivity(CLR_UINT32 powerLevel, CLR_UI
 {
     NATIVE_PROFILE_CLR_CORE();
 
-    if (powerLevel != PowerLevel__Active)
-    {
-        return WaitSystemEvents(powerLevel, events, timeout_ms);
-    }
-
-    return 0;
+    return WaitSystemEvents(powerLevel, events, timeout_ms);
 }
 
 //--//
@@ -4941,16 +4939,26 @@ HRESULT CLR_RT_ExecutionEngine::UnloadAppDomain(CLR_RT_AppDomain *appDomain, CLR
 CLR_UINT32 CLR_RT_ExecutionEngine::WaitSystemEvents(CLR_UINT32 powerLevel, CLR_UINT32 events, CLR_INT64 timeExpire)
 {
     NATIVE_PROFILE_CLR_CORE();
-    CLR_INT32 timeout;
+    uint32_t timeout;
 
     CLR_UINT32 res = 0;
 
     m_currentNextActivityTime = timeExpire + HAL_Time_CurrentTime();
 
-    timeout = (CLR_INT32)timeExpire / TIME_CONVERSION__TO_MILLISECONDS;
+    CLR_INT64 timeoutMs = timeExpire / TIME_CONVERSION__TO_MILLISECONDS;
 
-    if (timeout == 0)
+    if (timeoutMs < 1)
+    {
         timeout = 1;
+    }
+    else if (timeoutMs > (CLR_INT64)UINT32_MAX)
+    {
+        timeout = UINT32_MAX;
+    }
+    else
+    {
+        timeout = (uint32_t)timeoutMs;
+    }
 
 #if defined(NANOCLR_TRACE_SYSTEMEVENTWAIT)
     CLR_INT64 start = HAL_Time_CurrentTime();
@@ -4965,7 +4973,9 @@ CLR_UINT32 CLR_RT_ExecutionEngine::WaitSystemEvents(CLR_UINT32 powerLevel, CLR_U
 
         CLR_INT64 endGC = HAL_Time_CurrentTime();
 
-        timeout -= (CLR_INT32)((endGC - startGC) / TIME_CONVERSION__TO_MILLISECONDS);
+        uint32_t gcMs = (uint32_t)((endGC - startGC) / TIME_CONVERSION__TO_MILLISECONDS);
+
+        timeout = gcMs < timeout ? timeout - gcMs : 1;
     }
 #endif
 

@@ -26,3 +26,9 @@ void Watchdog_Reset()
 {
     WDOGn_Feed(DEFAULT_WDOG);
 }
+
+// half of the watchdog period (see Watchdog_Init)
+uint32_t Watchdog_GetMaxSleepMilliseconds()
+{
+    return 4000;
+}

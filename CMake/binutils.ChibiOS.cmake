@@ -354,6 +354,8 @@ macro(nf_add_platform_sources target)
             ${CHIBIOS_CONTRIB_SOURCES}
         )
 
+        target_compile_definitions(${target}.elf PUBLIC -DCORTEX_ENABLE_WFI_IDLE=TRUE)
+
         if(USE_NETWORKING_OPTION)
             target_link_libraries(${target}.elf
                 nano::NF_Network

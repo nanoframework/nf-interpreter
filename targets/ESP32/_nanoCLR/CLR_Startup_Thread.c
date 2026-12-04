@@ -8,11 +8,15 @@
 #include <nanoCLR_Application.h>
 #include <nanoHAL_v2.h>
 
+extern void Target_PowerManagementInit(bool enableLightSleep);
+
 void CLRStartupThread(void const *argument)
 {
     CLR_SETTINGS *clrSettings = (CLR_SETTINGS *)argument;
 
     nanoHAL_Initialize_C();
+
+    Target_PowerManagementInit(CONFIG_NF_ESP32_AUTO_LIGHT_SLEEP);
 
     ClrStartup(*clrSettings);
 

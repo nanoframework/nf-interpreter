@@ -34,40 +34,27 @@ HRESULT Time_Uninitialize()
 
 void Time_SetCompare(uint64_t compareValueTicks)
 {
-    if (compareValueTicks == 0)
+    if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
     {
-        // compare value is 0 so dequeue and schedule immediately
-        HAL_COMPLETION::DequeueAndExec();
-    }
-    else if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
-    {
-        // wait for infinity, don't need to do anything here
+        xTimerStop(nextEventTimer, 0);
     }
     else
     {
-        if (HAL_Time_CurrentSysTicks() >= compareValueTicks)
+        // read once, so the subtraction below can't underflow
+        uint64_t now = HAL_Time_CurrentSysTicks();
+
+        // always go through the timer, DequeueAndExec() must not be called from here
+        TickType_t delay = 1;
+
+        if (compareValueTicks > now)
         {
-            // already missed the event, dequeue and execute immediately
-            HAL_COMPLETION::DequeueAndExec();
+            compareValueTicks -= now;
+
+            // if clamped, the timer fires early and DequeueAndExec() sets it again
+            delay = compareValueTicks >= portMAX_DELAY ? portMAX_DELAY - 1 : (TickType_t)compareValueTicks;
         }
-        else
-        {
-            xTimerStop(nextEventTimer, 0);
 
-            // compareValueTicks is the time (in sys ticks) that is being requested to fire an
-            // HAL_COMPLETION::DequeueAndExec() need to subtract the current system time to set when the timer will fire
-            compareValueTicks -= HAL_Time_CurrentSysTicks();
-
-            if (compareValueTicks == 0)
-            {
-                // compare value is 0 so dequeue and execute immediately
-                // no need to call the timer
-                HAL_COMPLETION::DequeueAndExec();
-                return;
-            }
-
-            // no need to stop the timer even if it's running because the API does it anyway
-            xTimerChangePeriod(nextEventTimer, compareValueTicks, 0);
-        }
+        // no need to stop the timer even if it's running because the API does it anyway
+        xTimerChangePeriod(nextEventTimer, delay, 0);
     }
 }

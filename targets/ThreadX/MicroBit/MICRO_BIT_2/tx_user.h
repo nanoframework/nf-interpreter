@@ -14,6 +14,9 @@
 
 #define TX_TIMER_TICKS_PER_SECOND 1000
 
+// WFI in the scheduler idle loop
+#define TX_ENABLE_WFI
+
 /* Define various build options for the ThreadX port.  The application should either make changes
    here by commenting or un-commenting the conditional compilation defined OR supply the defines 
    though the compiler's equivalent of the -D option.  

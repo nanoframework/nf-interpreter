@@ -8,6 +8,11 @@
 #include <targetHAL_Watchdog.h>
 #include <target_common.h>
 
+#if defined(IWATCHDOG_TIMEOUT_MILLIS)
+// timeout actually programmed in the peripheral, which can be shorter than the requested one
+static uint32_t watchdogTimeoutMillis = IWATCHDOG_TIMEOUT_MILLIS;
+#endif
+
 #if defined(RP2040) || defined(RP2350)
 
 // RP2040/RP2350 watchdog implementation
@@ -22,6 +27,11 @@ void Watchdog_Init()
     // Set to IWATCHDOG_TIMEOUT_MILLIS converted to microseconds
 #if defined(IWATCHDOG_TIMEOUT_MILLIS)
     wdgConfig.rlr = IWATCHDOG_TIMEOUT_MILLIS * 1000U;
+
+    if (watchdogTimeoutMillis > WATCHDOG_CTRL_TIME / 2000U)
+    {
+        watchdogTimeoutMillis = WATCHDOG_CTRL_TIME / 2000U;
+    }
 #else
     // Default 10 second timeout
     wdgConfig.rlr = 10000U * 1000U;
@@ -103,6 +113,15 @@ void Watchdog_Init()
 
     wdgStart(&WDGD1, &wdgConfig);
 
+#if defined(IWATCHDOG_TIMEOUT_MILLIS)
+    uint32_t programmedMillis = (uint32_t)(((uint64_t)(wdgConfig.rlr + 1) * (4U << wdgConfig.pr) * 1000U) / lsiClock);
+
+    if (programmedMillis < watchdogTimeoutMillis)
+    {
+        watchdogTimeoutMillis = programmedMillis;
+    }
+#endif
+
 #if !defined(BUILD_RTM)
     // these are required to stop the watchdog peripheral when stopping the core
     // useful for debugging without the watchdog triggering
@@ -129,3 +148,11 @@ void Watchdog_Reset()
 }
 
 #endif // RP2040 || RP2350
+
+#if defined(IWATCHDOG_TIMEOUT_MILLIS)
+// half of the timeout, to cover the tolerance of the watchdog clock
+uint32_t Watchdog_GetMaxSleepMilliseconds()
+{
+    return watchdogTimeoutMillis / 2;
+}
+#endif
