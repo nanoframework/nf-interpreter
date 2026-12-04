@@ -291,10 +291,8 @@ HRESULT OpenThreadCliOutput(CLR_RT_HeapBlock &arrayBlock)
     {
         CLR_RT_HeapBlock_Array *array;
 
-        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
-            arrayBlock,
-            cliOutputsList.size(),
-            g_CLR_RT_WellKnownTypes.String));
+        NANOCLR_CHECK_HRESULT(
+            CLR_RT_HeapBlock_Array::CreateInstance(arrayBlock, cliOutputsList.size(), g_CLR_RT_WellKnownTypes.String));
 
         array = arrayBlock.Array();
 
@@ -516,7 +514,16 @@ void JoinerStart(const char *pskc, const char *url)
 {
     otError oterr;
 
-    oterr = otJoinerStart(esp_openthread_get_instance(), pskc, url, nullptr, nullptr, nullptr, nullptr, JoinerCallback, nullptr);
+    oterr = otJoinerStart(
+        esp_openthread_get_instance(),
+        pskc,
+        url,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        JoinerCallback,
+        nullptr);
     if (oterr != OT_ERROR_NONE)
     {
         JoinerCallback(oterr, nullptr);

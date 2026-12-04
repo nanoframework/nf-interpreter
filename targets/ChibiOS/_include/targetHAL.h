@@ -68,7 +68,7 @@ extern int my_lock_counter;
         chSysUnlock();                                                                                                 \
     }
 
-#endif //TARGET_HAL_H
+#endif // TARGET_HAL_H
 
-//#define GLOBAL_LOCK()              chSysLock();
-//#define GLOBAL_UNLOCK();           chSysUnlock();
+// #define GLOBAL_LOCK()              chSysLock();
+// #define GLOBAL_UNLOCK();           chSysUnlock();
