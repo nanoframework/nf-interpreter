@@ -8,12 +8,11 @@
 #include <hal.h>
 #include <ch.h>
 
-
 // timer for next event
 static virtual_timer_t nextEventTimer;
-void*  nextEventCallbackDummyArg = nullptr;
+void *nextEventCallbackDummyArg = nullptr;
 
-static void NextEventTimer_Callback(virtual_timer_t *vtp, void* arg )
+static void NextEventTimer_Callback(virtual_timer_t *vtp, void *arg)
 {
     (void)vtp;
     (void)arg;
@@ -38,15 +37,15 @@ HRESULT Time_Uninitialize()
     return S_OK;
 }
 
-void Time_SetCompare ( uint64_t compareValueTicks )
+void Time_SetCompare(uint64_t compareValueTicks)
 {
-    if(compareValueTicks == 0)
+    if (compareValueTicks == 0)
     {
         // compare value is 0 so dequeue and schedule immediately
         // can't call chVTSet with 'immediate delay value', so use value 1 to get it executed ASAP
         chVTSet(&nextEventTimer, 1, NextEventTimer_Callback, nextEventCallbackDummyArg);
     }
-    else if(compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
+    else if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
     {
         // wait for infinity, don't need to do anything here
     }
@@ -56,15 +55,15 @@ void Time_SetCompare ( uint64_t compareValueTicks )
         uint64_t now = HAL_Time_CurrentSysTicks();
 
         if (now >= compareValueTicks)
-        { 
+        {
             // already missed the event, dequeue and execute immediately
             // can't call chVTSet with 'immediate delay value', so use value 1 to get it executed ASAP
             chVTSet(&nextEventTimer, 1, NextEventTimer_Callback, nextEventCallbackDummyArg);
         }
         else
         {
-            // compareValueTicks is the time (in sys ticks) that is being requested to fire an HAL_COMPLETION::DequeueAndExec()
-            // need to subtract the current system time to set when the timer will fire
+            // compareValueTicks is the time (in sys ticks) that is being requested to fire an
+            // HAL_COMPLETION::DequeueAndExec() need to subtract the current system time to set when the timer will fire
             compareValueTicks -= now;
 
             // if clamped, the timer fires early and DequeueAndExec() sets it again
