@@ -10,17 +10,17 @@
 
 static TimerHandle_t nextEventTimer;
 
-static void NextEventTimer_Callback( TimerHandle_t xTimer )
+static void NextEventTimer_Callback(TimerHandle_t xTimer)
 {
     (void)xTimer;
-    
+
     // this call also schedules the next one, if there is one
     HAL_COMPLETION::DequeueAndExec();
 }
 
 HRESULT Time_Initialize()
 {
-    nextEventTimer = xTimerCreate( "NextEventTimer", 10, pdFALSE, (void *)0, NextEventTimer_Callback);
+    nextEventTimer = xTimerCreate("NextEventTimer", 10, pdFALSE, (void *)0, NextEventTimer_Callback);
 
     return S_OK;
 }
@@ -32,33 +32,33 @@ HRESULT Time_Uninitialize()
     return S_OK;
 }
 
-void Time_SetCompare ( uint64_t compareValueTicks )
+void Time_SetCompare(uint64_t compareValueTicks)
 {
-    if(compareValueTicks == 0)
+    if (compareValueTicks == 0)
     {
-        // compare value is 0 so dequeue and schedule immediately 
+        // compare value is 0 so dequeue and schedule immediately
         HAL_COMPLETION::DequeueAndExec();
     }
-    else if(compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
+    else if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
     {
         // wait for infinity, don't need to do anything here
-    }    
+    }
     else
     {
         if (HAL_Time_CurrentSysTicks() >= compareValueTicks)
-        { 
-            // already missed the event, dequeue and execute immediately 
+        {
+            // already missed the event, dequeue and execute immediately
             HAL_COMPLETION::DequeueAndExec();
         }
         else
         {
-            xTimerStop( nextEventTimer, 0 );
+            xTimerStop(nextEventTimer, 0);
 
-            // compareValueTicks is the time (in sys ticks) that is being requested to fire an HAL_COMPLETION::DequeueAndExec()
-            // need to subtract the current system time to set when the timer will fire
+            // compareValueTicks is the time (in sys ticks) that is being requested to fire an
+            // HAL_COMPLETION::DequeueAndExec() need to subtract the current system time to set when the timer will fire
             compareValueTicks -= HAL_Time_CurrentSysTicks();
 
-            if (compareValueTicks == 0) 
+            if (compareValueTicks == 0)
             {
                 // compare value is 0 so dequeue and execute immediately
                 // no need to call the timer
