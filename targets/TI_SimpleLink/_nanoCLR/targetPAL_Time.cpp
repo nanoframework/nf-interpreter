@@ -75,8 +75,7 @@ void Time_SetCompare(uint64_t compareValueTicks)
                 return;
             }
 
-            // need to convert from milliseconds to ticks
-            Clock_setPeriod(nextEventTimer, compareValueTicks / Clock_tickPeriod);
+            Clock_setPeriod(nextEventTimer, compareValueTicks);
             Clock_start(nextEventTimer);
         }
     }

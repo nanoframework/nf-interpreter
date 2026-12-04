@@ -55,7 +55,7 @@ void HAL_COMPLETION::DequeueAndExec()
     if (ptr->Next())
     {
         // Current one expired ?
-        if (HAL_Time_CurrentTime() >= ptr->EventTimeTicks)
+        if (HAL_Time_CurrentSysTicks() >= ptr->EventTimeTicks)
         {
             Events_Set(SYSTEM_EVENT_FLAG_SYSTEM_TIMER);
 
@@ -128,7 +128,7 @@ void HAL_COMPLETION::EnqueueDelta64(uint64_t uSecFromNow)
 
     // grab time first to be closest to now as possible from when this function was called
     uint64_t now = HAL_Time_CurrentSysTicks();
-    uint64_t eventTimeTicks = CPU_MillisecondsToTicks(uSecFromNow * 1000);
+    uint64_t eventTimeTicks = CPU_MillisecondsToTicks((uSecFromNow + 999) / 1000);
 
     EnqueueTicks(now + eventTimeTicks);
 }

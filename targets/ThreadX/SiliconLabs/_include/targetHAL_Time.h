@@ -18,14 +18,14 @@ extern "C"
     // Converts CMSIS sysTicks to .NET ticks (100 nanoseconds)
     inline __attribute__((always_inline)) uint64_t HAL_Time_SysTicksToTime(uint64_t sysTicks)
     {
-        // need to convert ThreadX ticks to 100 nanoseconds
-        return sysTicks * TX_TIMER_TICKS_PER_SECOND * 10;
+        return (10000000 % TX_TIMER_TICKS_PER_SECOND) == 0 ? sysTicks * (uint64_t)(10000000 / TX_TIMER_TICKS_PER_SECOND)
+                                                           : (sysTicks * 10000000) / TX_TIMER_TICKS_PER_SECOND;
     }
 
     // because HAL_Time_SysTicksToTime needs to be called from C we need a proxy to allow it to be called from 'C' code
     inline __attribute__((always_inline)) uint64_t HAL_Time_SysTicksToTime_C(uint64_t sysTicks)
     {
-        return sysTicks * TX_TIMER_TICKS_PER_SECOND * 10;
+        return HAL_Time_SysTicksToTime(sysTicks);
     }
 
 #ifdef __cplusplus
