@@ -6,6 +6,7 @@
 #ifndef NANOHAL_WATCHDOG_H
 #define NANOHAL_WATCHDOG_H
 
+#include <stdint.h>
 #include <nanoWeak.h>   
 
 #ifdef __cplusplus
@@ -14,6 +15,8 @@ extern "C" {
     //Watchdog functions
     void Watchdog_Init();
     void Watchdog_Reset();
+    // longest time that can be slept without resetting the watchdog
+    uint32_t Watchdog_GetMaxSleepMilliseconds();
 #ifdef __cplusplus
 }
 #endif

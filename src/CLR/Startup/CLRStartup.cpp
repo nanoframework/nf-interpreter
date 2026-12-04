@@ -11,6 +11,7 @@ void ClrExit()
 {
     NATIVE_PROFILE_CLR_STARTUP();
     CLR_EE_DBG_SET(ExitPending);
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 }
 
 void ClrReboot()
@@ -18,6 +19,7 @@ void ClrReboot()
     NATIVE_PROFILE_CLR_STARTUP();
     CLR_EE_REBOOT_CLR;
     CLR_EE_DBG_SET(RebootPending);
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 }
 
 // the CLR Startup code on Windows version is different

@@ -13,6 +13,19 @@ typedef void (*set_Event_Callback)(void *);
 
 #define EVENTS_TIMEOUT_INFINITE 0xFFFFFFFF
 
+/////////////////////////////////////////////////////////////////////////////////////////////////////
+// DEBUGGER HELPER                                                                                 //
+// The line below is meant to be used as helper on checking that the execution engine is running.  //
+// This can be inferred by checking if Events_WaitForEvents loop is running.                       //
+// The implementation should is to be provided by each target at target_common.h.in                //
+/////////////////////////////////////////////////////////////////////////////////////////////////////
+#if defined(BUILD_RTM)
+#undef EVENTS_HEART_BEAT
+#define EVENTS_HEART_BEAT
+#elif !defined(EVENTS_HEART_BEAT)
+#define EVENTS_HEART_BEAT
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -28,18 +41,14 @@ extern "C"
     // non-destructive read system event flags
     uint32_t Events_MaskedRead(uint32_t eventsOfInterest);
 
-    // returns 0 for timeout, non-zero are events that have happened and were asked to be waiting on (non-destructive
-    // read) timeout limit is about 3034 milliseconds currently values greater than this are capped to this
-
-    // sleep relative time into the future, or until a SystemEvent occurs, which occurs first
-    // timeout is a non-negative number of 1mSec ticks, or -1 (any negative value) to sleep forever until a SystemEvent
-    // occurs
-
-    // Events_WaitForEvents(0, n), sleeps for n milliseconds independent of events
-    // Events_WaitForEvents(0, EVENTS_TIMEOUT_INFINITE) sleeps forever.  Don't do that.
-    // Events_WaitForEvents(flags, EVENTS_TIMEOUT_INFINITE) waits forever for that event.
-
+    // blocks at most once, until a wake signal or the timeout (in milliseconds)
+    // returns the requested events that are set (non-destructive read), which can be 0 even before the timeout
     uint32_t Events_WaitForEvents(uint32_t powerLevel, uint32_t wakeupSystemEvents, uint32_t timeoutMilliseconds);
+
+    // wake primitive of the CLR thread, implemented by each platform
+    bool Events_WakeupInitialize();
+    void Events_WakeupSignal();
+    void Events_WakeupWait(uint32_t timeoutMilliseconds);
 
     void Events_SetBoolTimer(bool *timerCompleteFlag, uint32_t millisecondsFromNow);
     void Events_SetCallback(set_Event_Callback pfn, void *arg);

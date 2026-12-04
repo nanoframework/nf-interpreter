@@ -20,10 +20,8 @@ void ReceiverThread(UArg arg0, UArg arg1)
     // loop forever
     while (1)
     {
+        // blocks on the transport
         WP_Message_Process();
-
-        // Allow other tasks a chance to run
-        Task_yield();
     }
 }
 

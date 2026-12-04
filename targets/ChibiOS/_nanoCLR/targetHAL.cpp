@@ -73,6 +73,15 @@ extern "C"
 
 void nanoHAL_Initialize()
 {
+#if !defined(BUILD_RTM)
+    // keep the debugger connection while the core is sleeping
+#if defined(DBGMCU_CR_DBG_SLEEP)
+    DBGMCU->CR |= DBGMCU_CR_DBG_SLEEP;
+#elif defined(DBGMCU_CR_DBG_SLEEPD1)
+    DBGMCU->CR |= DBGMCU_CR_DBG_SLEEPD1;
+#endif
+#endif
+
     HAL_CONTINUATION::InitializeList();
     HAL_COMPLETION ::InitializeList();
 

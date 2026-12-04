@@ -9,6 +9,7 @@
 #include <nanoPAL.h>
 
 HAL_DblLinkedList<HAL_CONTINUATION> g_HAL_Completion_List;
+extern HAL_DblLinkedList<HAL_CONTINUATION> g_HAL_Continuation_List;
 
 /***************************************************************************/
 
@@ -46,35 +47,68 @@ void HAL_COMPLETION::DequeueAndExec()
 {
     NATIVE_PROFILE_PAL_ASYNC_PROC_CALL();
 
-    GLOBAL_LOCK();
+    bool expired = false;
 
-    HAL_COMPLETION *ptr = (HAL_COMPLETION *)g_HAL_Completion_List.FirstNode();
-
-    // waitforevents does not have an associated completion, therefore we need to verify
-    // than their is a next completion and that the current one has expired.
-    if (ptr->Next())
+    while (true)
     {
-        // Current one expired ?
-        if (HAL_Time_CurrentSysTicks() >= ptr->EventTimeTicks)
-        {
-            Events_Set(SYSTEM_EVENT_FLAG_SYSTEM_TIMER);
+        HAL_COMPLETION *ptr;
+        bool executeInIsr = false;
 
+        GLOBAL_LOCK();
+
+        ptr = (HAL_COMPLETION *)g_HAL_Completion_List.FirstNode();
+
+        if (ptr->Next() == nullptr || HAL_Time_CurrentSysTicks() < ptr->EventTimeTicks)
+        {
+            ptr = nullptr;
+        }
+        else
+        {
             ptr->Unlink();
 
 #if defined(_DEBUG)
             ptr->EventTimeTicks = 0;
+            ptr->Start_RTC_Ticks = 0;
 #endif // defined(_DEBUG)
 
-            //// let the ISR turn on interrupts, if it needs to
-            ptr->Execute();
+            executeInIsr = ptr->ExecuteInISR;
+
+            // link while still locked, so a concurrent Abort() can't miss it
+            if (!executeInIsr && ptr->GetEntryPoint() != nullptr)
+            {
+                g_HAL_Continuation_List.LinkAtBack(ptr);
+            }
         }
 
-        //
-        // Set the next timer to run otherwise set the next interrupt to be 356 years since last powerup (@25kHz).
-        Time_SetCompare(ptr->Next() ? ptr->EventTimeTicks : HAL_COMPLETION_IDLE_VALUE);
+        GLOBAL_UNLOCK();
+
+        if (ptr == nullptr)
+        {
+            break;
+        }
+
+        expired = true;
+
+        if (executeInIsr)
+        {
+            ((HAL_CONTINUATION *)ptr)->Execute();
+        }
     }
 
-    GLOBAL_UNLOCK();
+    {
+        GLOBAL_LOCK();
+
+        HAL_COMPLETION *head = (HAL_COMPLETION *)g_HAL_Completion_List.FirstNode();
+
+        Time_SetCompare(head->Next() ? head->EventTimeTicks : HAL_COMPLETION_IDLE_VALUE);
+
+        GLOBAL_UNLOCK();
+    }
+
+    if (expired)
+    {
+        Events_Set(SYSTEM_EVENT_FLAG_SYSTEM_TIMER);
+    }
 }
 
 //--//
@@ -182,57 +216,6 @@ void HAL_COMPLETION::Abort()
 }
 
 //--//
-
-//
-//	WaitForInterrupts for expireTimeInTicks time
-//
-//  Interrupts should be disabled
-//
-void HAL_COMPLETION::WaitForInterrupts(uint64_t expireTimeInTicks, uint32_t sleepLevel, uint64_t wakeEvents)
-{
-    NATIVE_PROFILE_PAL_ASYNC_PROC_CALL();
-
-    const int setCompare = 1;
-    const int resetCompare = 2;
-    const int nilCompare = 4;
-
-    HAL_COMPLETION *ptr = (HAL_COMPLETION *)g_HAL_Completion_List.FirstNode();
-    int state;
-
-    // Any Completion events been Queued ?
-    if (ptr->Next() == nullptr)
-    {
-        // No
-        state = setCompare | nilCompare;
-    }
-    // Is Queued event later than passed expire timeout
-    else if (ptr->EventTimeTicks > expireTimeInTicks)
-    {
-        // Yes
-        state = setCompare | resetCompare;
-    }
-    else
-    {
-        state = 0;
-    }
-
-    if (state & setCompare)
-    {
-        // Set timer for expireTimeInTicks time
-        Time_SetCompare(expireTimeInTicks);
-    }
-
-    // Wait for next interrupt ( timer etc)
-    CPU_Sleep((SLEEP_LEVEL_type)sleepLevel, wakeEvents);
-
-    if (state & (resetCompare | nilCompare))
-    {
-        // let's get the first node again
-        // it could have changed since CPU_Sleep re-enabled interrupts
-        ptr = (HAL_COMPLETION *)g_HAL_Completion_List.FirstNode();
-        Time_SetCompare((state & resetCompare) ? ptr->EventTimeTicks : HAL_COMPLETION_IDLE_VALUE);
-    }
-}
 
 void HAL_COMPLETION::Uninitialize()
 {

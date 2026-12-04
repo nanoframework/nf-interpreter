@@ -129,3 +129,11 @@ void Watchdog_Reset()
 }
 
 #endif // RP2040 || RP2350
+
+#if defined(IWATCHDOG_TIMEOUT_MILLIS)
+// half of the timeout, to cover the tolerance of the watchdog clock
+uint32_t Watchdog_GetMaxSleepMilliseconds()
+{
+    return IWATCHDOG_TIMEOUT_MILLIS / 2;
+}
+#endif

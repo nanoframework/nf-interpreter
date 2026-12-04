@@ -9,10 +9,45 @@
 #include <target_platform.h>
 #include <hal.h>
 
-uint64_t CPU_MillisecondsToTicks(uint64_t ticks);
-
 // timer for bool events
 static virtual_timer_t boolEventsTimer;
+
+// statically initialized, as it can be signalled at any time
+static BSEMAPHORE_DECL(wakeupSemaphore, true);
+
+bool Events_WakeupInitialize()
+{
+    return true;
+}
+
+void Events_WakeupSignal()
+{
+    syssts_t status = chSysGetStatusAndLockX();
+
+    chBSemSignalI(&wakeupSemaphore);
+
+    // reschedules, if the lock was taken here from thread context
+    chSysRestoreStatusX(status);
+}
+
+void Events_WakeupWait(uint32_t timeoutMilliseconds)
+{
+    sysinterval_t delay = TIME_INFINITE;
+
+    if (timeoutMilliseconds != EVENTS_TIMEOUT_INFINITE)
+    {
+        uint64_t ticks = ((uint64_t)timeoutMilliseconds * CH_CFG_ST_FREQUENCY + 999) / 1000;
+
+        delay = ticks > TIME_MAX_INTERVAL ? TIME_MAX_INTERVAL : (sysinterval_t)ticks;
+    }
+
+    (void)chBSemWaitTimeout(&wakeupSemaphore, delay);
+}
+
+bool Events_Initialize_Platform()
+{
+    return Events_WakeupInitialize();
+}
 
 bool Events_Uninitialize_Platform()
 {
@@ -54,65 +89,6 @@ void Events_SetBoolTimer(bool *timerCompleteFlag, uint32_t millisecondsFromNow)
                 timerCompleteFlag);
         }
     }
-}
-
-uint32_t Events_WaitForEvents(uint32_t powerLevel, uint32_t wakeupSystemEvents, uint32_t timeoutMilliseconds)
-{
-    // schedule an interrupt for this far in the future
-    // timeout is in milliseconds, need to convert to ticks
-    uint64_t countsRemaining = CPU_MillisecondsToTicks(timeoutMilliseconds);
-
-#if defined(HAL_PROFILE_ENABLED)
-    Events_WaitForEvents_Calls++;
-#endif
-
-    uint64_t expireTimeInTicks = HAL_Time_CurrentSysTicks() + countsRemaining;
-    bool runContinuations = true;
-
-    while (true)
-    {
-        EVENTS_HEART_BEAT;
-
-        uint32_t events = Events_MaskedRead(wakeupSystemEvents);
-        if (events)
-        {
-            return events;
-        }
-
-        if (expireTimeInTicks <= HAL_Time_CurrentSysTicks())
-        {
-            break;
-        }
-
-        // first check and possibly run any continuations
-        // but only if we have slept after stalling
-        if (runContinuations && !SystemState_QueryNoLock(SYSTEM_STATE_NO_CONTINUATIONS))
-        {
-            // if we stall on time, don't check again until after we sleep
-            runContinuations = HAL_CONTINUATION::Dequeue_And_Execute();
-        }
-        else
-        {
-            // try stalled continuations again after sleeping
-            runContinuations = true;
-
-            HAL_COMPLETION::WaitForInterrupts(expireTimeInTicks, powerLevel, wakeupSystemEvents);
-        }
-
-        // no events, pass control to the OS
-        osDelay(1);
-
-        // check if reboot or exit flags were set when the other OS threads executed
-        if (CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending))
-        {
-            break;
-        }
-
-        // feed the watchdog...
-        Watchdog_Reset();
-    }
-
-    return 0;
 }
 
 void FreeManagedEvent(uint8_t category, uint8_t subCategory, uint16_t data1, uint32_t data2)

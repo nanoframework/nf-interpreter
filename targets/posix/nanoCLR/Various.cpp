@@ -112,13 +112,6 @@ extern "C"
         (void)powerLevel;
     }
 
-    void CPU_Sleep(SLEEP_LEVEL_type level, uint64_t wakeEvents)
-    {
-        (void)level;
-        (void)wakeEvents;
-        std::this_thread::yield();
-    }
-
     void RtosYield()
     {
         std::this_thread::yield();

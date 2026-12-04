@@ -16,16 +16,25 @@ void Time_SetCompare(UINT64 CompareValue)
 {
     static std::unique_ptr<Microsoft::Win32::Timer> pCompletionsTimer;
 
-    // convert to milliseconds for OS timer
-    auto compareMs = CompareValue / (CPU_TicksPerSecond() * (uint64_t)1000);
-    ASSERT(compareMs < UINT32_MAX);
+    if (CompareValue == HAL_COMPLETION_IDLE_VALUE)
+    {
+        pCompletionsTimer.reset();
+        return;
+    }
 
-    if (compareMs == 0)
+    // CompareValue is an absolute time in sys ticks (100ns), the OS timer wants a delay in milliseconds
+    uint64_t now = HAL_Time_CurrentSysTicks();
+    uint64_t delayMs = CompareValue > now ? (CompareValue - now + 9999) / 10000 : 0;
+
+    if (delayMs == 0)
     {
-        TimerCallback();
+        // a zero period doesn't start the timer
+        delayMs = 1;
     }
-    else
+    else if (delayMs >= UINT32_MAX)
     {
-        pCompletionsTimer = std::make_unique<Microsoft::Win32::Timer>((UINT32)compareMs, TimerCallback);
+        delayMs = UINT32_MAX - 1;
     }
+
+    pCompletionsTimer = std::make_unique<Microsoft::Win32::Timer>((UINT32)delayMs, TimerCallback);
 }

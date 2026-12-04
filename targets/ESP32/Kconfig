@@ -31,6 +31,14 @@ config ESP32_XTAL_FREQ_26
     bool "26 MHz crystal (instead of 40 MHz default)"
     default n
 
+config NF_ESP32_AUTO_LIGHT_SLEEP
+    bool "Automatic light sleep when idle"
+    default n
+    help
+      Enter light sleep whenever the system is idle.
+      USB-JTAG and USB CDC connections are lost while sleeping, and characters
+      received on an UART can be lost, which affects deployment and debugging.
+
 config ESP32_THREAD_DEVICE_TYPE
     string "Thread device type"
     default ""

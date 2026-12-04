@@ -21,3 +21,7 @@ __nfweak void Watchdog_Init(){}
  */ 
 __nfweak void Watchdog_Reset(){}
 
+__nfweak uint32_t Watchdog_GetMaxSleepMilliseconds()
+{
+    return UINT32_MAX;
+}
