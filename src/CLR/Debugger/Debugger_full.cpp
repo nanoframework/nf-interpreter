@@ -52,6 +52,7 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     DEFINE_CMD(Execution_BreakpointStatus),
     //
     DEFINE_CMD(Thread_CreateEx),
+    DEFINE_CMD(Thread_CreateGeneric),
     DEFINE_CMD(Thread_List),
     DEFINE_CMD(Thread_Stack),
     DEFINE_CMD(Thread_Kill),
@@ -63,6 +64,7 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     //
     DEFINE_CMD(Stack_Info),
     DEFINE_CMD(Stack_SetIP),
+    DEFINE_CMD(Stack_GenericContext),
     //
     DEFINE_CMD(Value_ResizeScratchPad),
     DEFINE_CMD(Value_GetStack),
@@ -76,6 +78,9 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     DEFINE_CMD(Value_AllocateString),
     DEFINE_CMD(Value_AllocateArray),
     DEFINE_CMD(Value_Assign),
+    DEFINE_CMD(Value_GetGenericStaticField),
+    DEFINE_CMD(Value_GenericContext),
+    DEFINE_CMD(Value_AllocateGenericObject),
     //
     DEFINE_CMD(TypeSys_Assemblies),
     DEFINE_CMD(TypeSys_AppDomains),

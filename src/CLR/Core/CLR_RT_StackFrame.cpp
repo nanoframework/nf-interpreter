@@ -1151,6 +1151,12 @@ void CLR_RT_StackFrame::Pop()
                 {
                     dst->SetObjectReference(exception);
                 }
+                else if (
+                    (m_call.target->flags & (CLR_RECORD_METHODDEF::MD_Constructor | CLR_RECORD_METHODDEF::MD_Static)) ==
+                    CLR_RECORD_METHODDEF::MD_Constructor)
+                {
+                    dst->Assign(m_arguments[0]);
+                }
                 else if (m_call.target->retValDataType != DATATYPE_VOID)
                 {
                     CLR_RT_SignatureParser sig;
@@ -1163,16 +1169,31 @@ void CLR_RT_StackFrame::Pop()
                     // Perform boxing, if needed.
 
                     // Box to the return value type
-                    _SIDE_ASSERTE(SUCCEEDED(sig.Advance(res)));
-                    _SIDE_ASSERTE(SUCCEEDED(desc.InitializeFromType(res.Class)));
+                    HRESULT hrType = sig.AdvanceParameter(res);
 
-                    if (c_CLR_RT_DataTypeLookup[this->DataType()].m_flags &
-                            CLR_RT_DataTypeLookup::c_OptimizedValueType ||
-                        desc.m_handlerCls.target->IsEnum())
+                    if (SUCCEEDED(hrType) && (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR))
                     {
-                        if (FAILED(dst->PerformBoxing(desc.m_handlerCls)))
+                        CLR_RT_SignatureParser argument;
+
+                        hrType = CLR_RT_TypeSystem::PositionAtParameterArgument(
+                                     res,
+                                     m_call.genericType,
+                                     &m_call.methodSpec,
+                                     argument)
+                                     ? argument.AdvanceParameter(res)
+                                     : CLR_E_WRONG_TYPE;
+                    }
+
+                    if (SUCCEEDED(hrType) && res.Levels == 0 && SUCCEEDED(desc.InitializeFromType(res.Class)))
+                    {
+                        if (c_CLR_RT_DataTypeLookup[this->DataType()].m_flags &
+                                CLR_RT_DataTypeLookup::c_OptimizedValueType ||
+                            desc.m_handlerCls.target->IsEnum())
                         {
-                            dst->SetObjectReference(nullptr);
+                            if (FAILED(dst->PerformBoxing(desc.m_handlerCls)))
+                            {
+                                dst->SetObjectReference(nullptr);
+                            }
                         }
                     }
                 }
