@@ -37,23 +37,28 @@ typedef enum CLR_DBG_Commands_Debugging
     CLR_DBG_Commands_c_Debugging_Thread_Unwind = 0x00020017,       // Unwinds to given stack frame.
     CLR_DBG_Commands_c_Debugging_Thread_CreateEx =
         0x00020018, // Creates a new thread but Thread.CurrentThread will return the identity of the passed thread.
-    CLR_DBG_Commands_c_Debugging_Thread_Get = 0x00021000, // Gets the current thread.
+    CLR_DBG_Commands_c_Debugging_Thread_CreateGeneric = 0x00020019, // Thread_CreateEx with type arguments.
+    CLR_DBG_Commands_c_Debugging_Thread_Get = 0x00021000,           // Gets the current thread.
 
-    CLR_DBG_Commands_c_Debugging_Stack_Info = 0x00020020,  // Gets more info on a stack frame.
-    CLR_DBG_Commands_c_Debugging_Stack_SetIP = 0x00020021, // Sets the IP on a given thread.
+    CLR_DBG_Commands_c_Debugging_Stack_Info = 0x00020020,           // Gets more info on a stack frame.
+    CLR_DBG_Commands_c_Debugging_Stack_SetIP = 0x00020021,          // Sets the IP on a given thread.
+    CLR_DBG_Commands_c_Debugging_Stack_GenericContext = 0x00020022, // Gets the type arguments of a stack frame.
 
-    CLR_DBG_Commands_c_Debugging_Value_ResizeScratchPad = 0x00020030, // Resizes the scratchpad area.
-    CLR_DBG_Commands_c_Debugging_Value_GetStack = 0x00020031,         // Reads a value from the stack frame.
-    CLR_DBG_Commands_c_Debugging_Value_GetField = 0x00020032,         // Reads a value from an object's field.
-    CLR_DBG_Commands_c_Debugging_Value_GetArray = 0x00020033,         // Reads a value from an array's element.
-    CLR_DBG_Commands_c_Debugging_Value_GetBlock = 0x00020034,         // Reads a value from a heap block.
-    CLR_DBG_Commands_c_Debugging_Value_GetScratchPad = 0x00020035,    // Reads a value from the scratchpad area.
-    CLR_DBG_Commands_c_Debugging_Value_SetBlock = 0x00020036,         // Writes a value to a heap block.
-    CLR_DBG_Commands_c_Debugging_Value_SetArray = 0x00020037,         // Writes a value to an array's element.
-    CLR_DBG_Commands_c_Debugging_Value_AllocateObject = 0x00020038,   // Creates a new instance of an object.
-    CLR_DBG_Commands_c_Debugging_Value_AllocateString = 0x00020039,   // Creates a new instance of a string.
-    CLR_DBG_Commands_c_Debugging_Value_AllocateArray = 0x0002003A,    // Creates a new instance of an array.
-    CLR_DBG_Commands_c_Debugging_Value_Assign = 0x0002003B,           // Assigns a value to another value.
+    CLR_DBG_Commands_c_Debugging_Value_ResizeScratchPad = 0x00020030,      // Resizes the scratchpad area.
+    CLR_DBG_Commands_c_Debugging_Value_GetStack = 0x00020031,              // Reads a value from the stack frame.
+    CLR_DBG_Commands_c_Debugging_Value_GetField = 0x00020032,              // Reads a value from an object's field.
+    CLR_DBG_Commands_c_Debugging_Value_GetArray = 0x00020033,              // Reads a value from an array's element.
+    CLR_DBG_Commands_c_Debugging_Value_GetBlock = 0x00020034,              // Reads a value from a heap block.
+    CLR_DBG_Commands_c_Debugging_Value_GetScratchPad = 0x00020035,         // Reads a value from the scratchpad area.
+    CLR_DBG_Commands_c_Debugging_Value_SetBlock = 0x00020036,              // Writes a value to a heap block.
+    CLR_DBG_Commands_c_Debugging_Value_SetArray = 0x00020037,              // Writes a value to an array's element.
+    CLR_DBG_Commands_c_Debugging_Value_AllocateObject = 0x00020038,        // Creates a new instance of an object.
+    CLR_DBG_Commands_c_Debugging_Value_AllocateString = 0x00020039,        // Creates a new instance of a string.
+    CLR_DBG_Commands_c_Debugging_Value_AllocateArray = 0x0002003A,         // Creates a new instance of an array.
+    CLR_DBG_Commands_c_Debugging_Value_Assign = 0x0002003B,                // Assigns a value to another value.
+    CLR_DBG_Commands_c_Debugging_Value_GetGenericStaticField = 0x0002003C, // Static field of a closed generic type.
+    CLR_DBG_Commands_c_Debugging_Value_GenericContext = 0x0002003D, // Closed declaring type of a method for an object.
+    CLR_DBG_Commands_c_Debugging_Value_AllocateGenericObject = 0x0002003E, // New instance of a closed generic type.
 
     CLR_DBG_Commands_c_Debugging_TypeSys_Assemblies = 0x00020040, // Lists all the assemblies in the system.
     CLR_DBG_Commands_c_Debugging_TypeSys_AppDomains = 0x00020044, // Lists all the AppDomans loaded.

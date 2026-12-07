@@ -2553,10 +2553,18 @@ HRESULT CLR_RT_ExecutionEngine::InitializeReference(
             else
             {
                 // prefer the generic instance contained in the signature
-                NANOCLR_SET_AND_LEAVE(NewObject(
-                    ref,
-                    inst,
-                    NANOCLR_INDEX_IS_VALID(internalGenericInstance) ? &internalGenericInstance : genericInstance));
+                const CLR_RT_TypeSpec_Instance *instanceToUse = nullptr;
+
+                if (NANOCLR_INDEX_IS_VALID(internalGenericInstance))
+                {
+                    instanceToUse = &internalGenericInstance;
+                }
+                else if (inst.target->genericParamCount > 0)
+                {
+                    instanceToUse = genericInstance;
+                }
+
+                NANOCLR_SET_AND_LEAVE(NewObject(ref, inst, instanceToUse));
             }
         }
         else
@@ -3057,6 +3065,16 @@ HRESULT CLR_RT_ExecutionEngine::NewObject(
                     const CLR_RECORD_FIELDDEF *target = nullptr;
                     CLR_RT_Assembly *assm = nullptr;
                     CLR_RT_TypeDef_Instance instSub = inst;
+                    const CLR_RT_TypeSpec_Instance *levelInstance = genericInstance;
+                    CLR_RT_TypeSpec_Instance baseInstance{};
+                    CLR_RT_TypeSpec_Index levelContext;
+
+                    levelContext.Clear();
+
+                    if (genericInstance != nullptr && NANOCLR_INDEX_IS_VALID(*genericInstance))
+                    {
+                        levelContext.data = genericInstance->data;
+                    }
 
                     NANOCLR_CHECK_HRESULT(obj->SetObjectCls(inst));
 
@@ -3078,9 +3096,30 @@ HRESULT CLR_RT_ExecutionEngine::NewObject(
                     {
                         while (clsFields == 0)
                         {
+                            CLR_RT_TypeSpec_Index base;
+                            HRESULT hrBase;
+
+                            base.Clear();
+
+                            NANOCLR_CHECK_HRESULT(
+                                hrBase = CLR_RT_TypeSystem::GetClosedGenericBase(instSub, &levelContext, base));
+
                             if (instSub.SwitchToParent() == false)
                             {
                                 NANOCLR_SET_AND_LEAVE(CLR_E_FAIL);
+                            }
+
+                            levelContext = base;
+                            levelInstance = nullptr;
+
+                            if (hrBase == S_OK)
+                            {
+                                if (!baseInstance.InitializeFromIndex(base))
+                                {
+                                    NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+                                }
+
+                                levelInstance = &baseInstance;
                             }
 
                             clsFields = instSub.target->instanceFieldsCount;
@@ -3102,7 +3141,7 @@ HRESULT CLR_RT_ExecutionEngine::NewObject(
                         const char *fieldName = assm->GetString(target->name);
 #endif
 
-                        NANOCLR_CHECK_HRESULT(InitializeReference(*obj, target, assm, genericInstance, true));
+                        NANOCLR_CHECK_HRESULT(InitializeReference(*obj, target, assm, levelInstance, true));
                     }
                 }
 

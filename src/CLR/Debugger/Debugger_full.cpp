@@ -6,18 +6,9 @@
 #include <nanoCLR_Runtime.h>
 #include <nanoCLR_Debugging.h>
 
-#define DEFINE_CMD(cmd)                                                                                                \
-    {                                                                                                                  \
-        CLR_DBG_Debugger::Debugging_##cmd, CLR_DBG_Commands::c_Debugging_##cmd                                         \
-    }
-#define DEFINE_CMD2(cmd)                                                                                               \
-    {                                                                                                                  \
-        CLR_DBG_Debugger::Monitor_##cmd, CLR_DBG_Commands_c_Monitor_##cmd                                              \
-    }
-#define DEFINE_CMD3(cmd)                                                                                               \
-    {                                                                                                                  \
-        &CLR_DBG_Debugger::Profiling_##cmd, CLR_DBG_Commands::c_Profiling_##cmd                                        \
-    }
+#define DEFINE_CMD(cmd)  {CLR_DBG_Debugger::Debugging_##cmd, CLR_DBG_Commands::c_Debugging_##cmd}
+#define DEFINE_CMD2(cmd) {CLR_DBG_Debugger::Monitor_##cmd, CLR_DBG_Commands_c_Monitor_##cmd}
+#define DEFINE_CMD3(cmd) {&CLR_DBG_Debugger::Profiling_##cmd, CLR_DBG_Commands::c_Profiling_##cmd}
 
 const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     DEFINE_CMD(Execution_QueryCLRCapabilities),
@@ -52,6 +43,7 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     DEFINE_CMD(Execution_BreakpointStatus),
     //
     DEFINE_CMD(Thread_CreateEx),
+    DEFINE_CMD(Thread_CreateGeneric),
     DEFINE_CMD(Thread_List),
     DEFINE_CMD(Thread_Stack),
     DEFINE_CMD(Thread_Kill),
@@ -63,6 +55,7 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     //
     DEFINE_CMD(Stack_Info),
     DEFINE_CMD(Stack_SetIP),
+    DEFINE_CMD(Stack_GenericContext),
     //
     DEFINE_CMD(Value_ResizeScratchPad),
     DEFINE_CMD(Value_GetStack),
@@ -76,6 +69,9 @@ const CLR_Messaging_CommandHandlerLookup c_Debugger_Lookup_Request[] = {
     DEFINE_CMD(Value_AllocateString),
     DEFINE_CMD(Value_AllocateArray),
     DEFINE_CMD(Value_Assign),
+    DEFINE_CMD(Value_GetGenericStaticField),
+    DEFINE_CMD(Value_GenericContext),
+    DEFINE_CMD(Value_AllocateGenericObject),
     //
     DEFINE_CMD(TypeSys_Assemblies),
     DEFINE_CMD(TypeSys_AppDomains),
