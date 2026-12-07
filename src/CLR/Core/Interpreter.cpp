@@ -1129,8 +1129,12 @@ static HRESULT TryGetReceiverTypeSpec(
         }
 
         CLR_RT_TypeSpec_Index base;
-        HRESULT hr =
-            CLR_RT_TypeSystem::GetTypeBase(level, NANOCLR_INDEX_IS_VALID(current) ? &current : nullptr, false, base);
+        const CLR_RT_TypeSpec_Index *context = NANOCLR_INDEX_IS_VALID(current) ? &current : nullptr;
+#if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
+        HRESULT hr = CLR_RT_TypeSystem::GetTypeBase(level, context, false, base);
+#else
+        HRESULT hr = CLR_RT_TypeSystem::GetClosedGenericBase(level, context, base);
+#endif
 
         if (hr == S_FALSE && level.SwitchToParent())
         {

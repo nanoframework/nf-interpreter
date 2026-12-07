@@ -1174,6 +1174,7 @@ void CLR_RT_StackFrame::Pop()
                     if (SUCCEEDED(hrType) && (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR))
                     {
                         CLR_RT_SignatureParser argument;
+                        int levels = res.Levels;
 
                         hrType = CLR_RT_TypeSystem::PositionAtParameterArgument(
                                      res,
@@ -1182,6 +1183,8 @@ void CLR_RT_StackFrame::Pop()
                                      argument)
                                      ? argument.AdvanceParameter(res)
                                      : CLR_E_WRONG_TYPE;
+
+                        res.Levels += levels;
                     }
 
                     if (SUCCEEDED(hrType) && res.Levels == 0 && SUCCEEDED(desc.InitializeFromType(res.Class)))

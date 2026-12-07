@@ -2528,6 +2528,15 @@ bool CLR_DBG_Debugger::FindMethodArguments(
     return true;
 }
 
+static bool HasGenericNodes(const WP_Message *msg, size_t offset, CLR_UINT32 typeNodes, CLR_UINT32 methodNodes = 0)
+{
+    const CLR_UINT32 max = CLR_DBG_Commands::Debugging_Stack_GenericContext::c_MaxNodes;
+
+    return typeNodes <= max && methodNodes <= max - typeNodes &&
+           msg->m_header.m_size >=
+               offset + (typeNodes + methodNodes) * sizeof(CLR_DBG_Commands::Debugging_Stack_GenericContext::Node);
+}
+
 bool CLR_DBG_Debugger::Debugging_Thread_CreateGeneric(WP_Message *msg)
 {
     NATIVE_PROFILE_CLR_DEBUGGER();
@@ -2542,10 +2551,16 @@ bool CLR_DBG_Debugger::Debugging_Thread_CreateGeneric(WP_Message *msg)
     typeSpec.Clear();
     methodSpec.Clear();
 
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Thread_CreateGeneric, m_nodes);
+
+    if (msg->m_header.m_size < nodesOffset || !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes, cmd->m_methodNodes))
+    {
+        return false;
+    }
+
     cmdReply.m_pid = -1;
 
-    bool valid = g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) && declaring.InitializeFromMethod(inst) &&
-                 cmd->m_typeNodes + cmd->m_methodNodes <= CLR_DBG_Commands::Debugging_Stack_GenericContext::c_MaxNodes;
+    bool valid = g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) && declaring.InitializeFromMethod(inst);
 
     if (valid && declaring.target->genericParamCount > 0)
     {
@@ -3285,7 +3300,8 @@ bool CLR_DBG_Debugger::Debugging_Stack_GenericContext(WP_Message *msg)
     CLR_RT_StackFrame *call;
     bool isInline = false;
 
-    if ((call = g_CLR_DBG_Debugger->CheckStackFrame(cmd->m_pid, cmd->m_depth, isInline)) == nullptr)
+    if (msg->m_header.m_size < sizeof(*cmd) ||
+        (call = g_CLR_DBG_Debugger->CheckStackFrame(cmd->m_pid, cmd->m_depth, isInline)) == nullptr)
     {
         return false;
     }
@@ -3345,7 +3361,8 @@ bool CLR_DBG_Debugger::Debugging_Value_GenericContext(WP_Message *msg)
     CLR_UINT32 used = 0;
     owner.Clear();
 
-    if (!g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) || !declaring.InitializeFromMethod(inst))
+    if (msg->m_header.m_size < sizeof(*cmd) || !g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) ||
+        !declaring.InitializeFromMethod(inst))
     {
         return false;
     }
@@ -3653,8 +3670,10 @@ bool CLR_DBG_Debugger::Debugging_Value_GetGenericStaticField(WP_Message *msg)
     CLR_RT_HeapBlock *blk = nullptr;
     CLR_RT_TypeDescriptor desc{};
     CLR_RT_TypeDef_Instance *pTD = nullptr;
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Value_GetGenericStaticField, m_nodes);
 
-    if (!g_CLR_DBG_Debugger->CheckFieldDef(cmd->m_fd, inst) || !declaring.InitializeFromField(inst) ||
+    if (msg->m_header.m_size < nodesOffset || !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes) ||
+        !g_CLR_DBG_Debugger->CheckFieldDef(cmd->m_fd, inst) || !declaring.InitializeFromField(inst) ||
         !g_CLR_DBG_Debugger->FindClosedType(cmd->m_nodes, cmd->m_typeNodes, declaring, record))
     {
         return false;
@@ -3770,7 +3789,10 @@ bool CLR_DBG_Debugger::Debugging_Value_SetBlock(WP_Message *msg)
     auto *cmd = (CLR_DBG_Commands::Debugging_Value_SetBlock *)msg->m_payload;
     CLR_RT_HeapBlock *blk = HandleToHeapBlock(cmd->m_heapblock);
 
-    WP_ReplyToCommand(msg, SetBlockHelper(blk, (NanoCLRDataType)cmd->m_dt, cmd->m_builtinValue), false, nullptr, 0);
+    bool success =
+        cmd->m_dt < DATATYPE_FIRST_INVALID && SetBlockHelper(blk, (NanoCLRDataType)cmd->m_dt, cmd->m_builtinValue);
+
+    WP_ReplyToCommand(msg, success, false, nullptr, 0);
 
     return true;
 }
@@ -3839,6 +3861,14 @@ bool CLR_DBG_Debugger::Debugging_Value_AllocateGenericObject(WP_Message *msg)
     NATIVE_PROFILE_CLR_DEBUGGER();
 
     auto *cmd = (CLR_DBG_Commands::Debugging_Value_AllocateGenericObject *)msg->m_payload;
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Value_AllocateGenericObject, m_nodes);
+
+    if (msg->m_header.m_size < nodesOffset || cmd->m_typeNodes == 0 ||
+        !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes))
+    {
+        return false;
+    }
+
     CLR_RT_HeapBlock *ptr = GetScratchPad_Helper(cmd->m_index);
     CLR_RT_GenericInstance *record = nullptr;
     CLR_RT_TypeSpec_Instance spec{};

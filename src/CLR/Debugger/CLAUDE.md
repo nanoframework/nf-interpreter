@@ -53,7 +53,9 @@
   existing types.
 - Method arguments are registered as `CLR_RT_TypeSystem::CloseMethodSpec` builds them: a `DATATYPE_VOID` root with
   the argument count, then one tree per argument.
-- `Thread_CreateGeneric` replies `m_pid` -1 on any failure.
+- `Thread_CreateGeneric` replies `m_pid` -1 on any failure, and NACKs a malformed request.
+- Requests only need to carry the nodes they declare (`HasGenericNodes`). All 32 don't fit a 256 byte
+  `WP_PACKET_SIZE`, so such targets need a host that trims the unused ones.
 - Not covered: a generic struct as a `T` argument, nested array levels beyond what a node carries.
 
 ### Allocation and object context
