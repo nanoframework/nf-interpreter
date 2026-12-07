@@ -21,9 +21,9 @@ const BlockRange BlockRange2[] = {
 // 128kB blocks
 const BlockRange BlockRange3[] = {
     // 0x08020000 nanoCLR
-    {BlockRange_BLOCKTYPE_CODE, 0, 0},
-    // 0x08040000 deployment
-    {BlockRange_BLOCKTYPE_DEPLOYMENT, 1, 6},
+    {BlockRange_BLOCKTYPE_CODE, 0, 1},
+    // 0x08060000 deployment
+    {BlockRange_BLOCKTYPE_DEPLOYMENT, 2, 6},
 };
 
 const BlockRegionInfo BlockRegions[] = {

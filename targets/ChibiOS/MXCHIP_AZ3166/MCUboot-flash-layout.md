@@ -9,8 +9,8 @@ MCUboot replaces nanoBooter at the same base address. All CLR and deployment reg
 | Region        | Address    | Size |
 |---------------|-----------|------|
 | MCUboot       | 0x08000000 | 32k  |
-| CLR (image_0) | 0x08008000 | 224k |
-| deployment    | 0x08040000 | 768k |
+| CLR (image_0) | 0x08008000 | 352k |
+| deployment    | 0x08060000 | 640k |
 
 ### Debug build
 
