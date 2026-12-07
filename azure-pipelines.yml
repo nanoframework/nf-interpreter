@@ -1761,11 +1761,29 @@ jobs:
           msbuildArchitecture: "x64"
           maximumCpuCount: true
 
+      - powershell: |
+          $required = @(
+            '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48\nanoFramework.TestAdapter.dll'
+            '$(Agent.TempDirectory)\nanoclr_dll\nanoFramework.nanoCLR.dll'
+          )
+
+          foreach($file in $required)
+          {
+            if(!(Test-Path -LiteralPath $file -PathType Leaf))
+            {
+              throw "Required for unit tests but not found: $file"
+            }
+          }
+        condition: succeeded()
+        displayName: Check test adapter and nanoCLR
+
       # run tests
       - template: azure-pipelines-templates/run-unit-tests.yml@templates
         parameters:
           runUnitTests: true
           unitTestRunsettings: '$(System.DefaultWorkingDirectory)\nf-interpreter\targets\netcore\pipeline_tests.runsettings'
+          pathToCustomTestAdapters: '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48'
+          minimumExpectedTests: 3400
           packagesDirectory: "$(Build.SourcesDirectory)/CoreLibrary/packages"
 
       - task: CopyFiles@2
