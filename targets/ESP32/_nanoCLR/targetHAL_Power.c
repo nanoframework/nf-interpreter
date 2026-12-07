@@ -7,6 +7,8 @@
 #include <esp32_idf.h>
 #include <nanoHAL_v2.h>
 #include <WireProtocol_ESP32_SerialTransport.h>
+#include <sdkconfig.h>
+#include <esp_pm.h>
 
 // the classic ESP32 is absent because it has no FORCE_DOWNLOAD_BOOT bit
 #if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -17,6 +19,32 @@
 #elif defined(CONFIG_IDF_TARGET_ESP32P4)
 #include <soc/lp_system_reg.h>
 #endif
+
+// the UART clocks follow APB on these, and the driver doesn't lock it while receiving
+#if defined(CONFIG_IDF_TARGET_ESP32H2) || defined(CONFIG_IDF_TARGET_ESP32P4)
+#define NF_PM_MIN_CPU_FREQ_MHZ CONFIG_XTAL_FREQ
+#else
+#define NF_PM_MIN_CPU_FREQ_MHZ 80
+#endif
+
+void Target_PowerManagementInit(bool enableLightSleep)
+{
+#if defined(CONFIG_PM_ENABLE)
+    esp_pm_config_t pmConfig = {
+        .max_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+        .min_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ < NF_PM_MIN_CPU_FREQ_MHZ ? CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
+                                                                                 : NF_PM_MIN_CPU_FREQ_MHZ,
+#if defined(CONFIG_FREERTOS_USE_TICKLESS_IDLE)
+        .light_sleep_enable = enableLightSleep,
+#endif
+    };
+
+    // on failure the CPU just stays at full speed
+    (void)esp_pm_configure(&pmConfig);
+#else
+    (void)enableLightSleep;
+#endif
+}
 
 inline void CPU_Reset()
 {
@@ -49,13 +77,6 @@ bool RequestToLaunchProprietaryBootloader()
     return true;
 }
 #endif
-
-// CPU sleep is not currently implemented in this target
-inline void CPU_Sleep(SLEEP_LEVEL_type level, uint64_t wakeEvents)
-{
-    (void)level;
-    (void)wakeEvents;
-};
 
 inline bool CPU_IsSoftRebootSupported()
 {

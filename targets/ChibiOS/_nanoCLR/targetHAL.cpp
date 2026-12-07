@@ -36,8 +36,23 @@
 //
 //  Reboot handlers clean up on reboot
 //
-static ON_SOFT_REBOOT_HANDLER s_rebootHandlers[16] =
-    {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+static ON_SOFT_REBOOT_HANDLER s_rebootHandlers[16] = {
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr,
+    nullptr};
 
 void HAL_AddSoftRebootHandler(ON_SOFT_REBOOT_HANDLER handler)
 {
@@ -88,6 +103,15 @@ void Ifu_SessionUnlock(void)
 
 void nanoHAL_Initialize()
 {
+#if !defined(BUILD_RTM)
+    // keep the debugger connection while the core is sleeping
+#if defined(DBGMCU_CR_DBG_SLEEP)
+    DBGMCU->CR |= DBGMCU_CR_DBG_SLEEP;
+#elif defined(DBGMCU_CR_DBG_SLEEPD1)
+    DBGMCU->CR |= DBGMCU_CR_DBG_SLEEPD1;
+#endif
+#endif
+
     HAL_CONTINUATION::InitializeList();
     HAL_COMPLETION ::InitializeList();
 

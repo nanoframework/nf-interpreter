@@ -41,17 +41,11 @@ __attribute__((noreturn)) void ReceiverThread(void const *argument)
             WP_Message_Process();
 
 #if (HAL_USE_SERIAL_USB == TRUE)
-            // pass control to the OS
-            osDelay(1);
         }
         else
         {
             osDelay(1000);
         }
-
-#elif (HAL_USE_SERIAL == TRUE)
-        // delay here to give other threads a chance to run
-        osDelay(1);
 #endif
     }
 

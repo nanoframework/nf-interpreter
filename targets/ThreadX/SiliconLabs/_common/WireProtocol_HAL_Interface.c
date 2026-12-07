@@ -51,6 +51,7 @@ void WP_ReceiveBytes(uint8_t **ptr, uint32_t *size)
         if (!conn)
         {
             // device is not connected
+            tx_thread_sleep(10);
             return;
         }
 #endif
@@ -80,6 +81,13 @@ void WP_ReceiveBytes(uint8_t **ptr, uint32_t *size)
             *ptr += bytesRead;
             *size -= bytesRead;
         }
+#if CONFIG_NF_WP_TRANSPORT_USB_CDC
+        else if (requestResult != SL_STATUS_TIMEOUT)
+        {
+            // the read can fail at once, don't spin on it
+            tx_thread_sleep(10);
+        }
+#endif
     }
 
     return;

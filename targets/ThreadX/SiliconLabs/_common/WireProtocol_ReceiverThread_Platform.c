@@ -63,10 +63,8 @@ __attribute__((noreturn)) void ReceiverThread_entry(uint32_t parameter)
         }
 #endif
 
+        // blocks on the transport
         WP_Message_Process();
-
-        // pass control to the OS
-        tx_thread_sleep(TX_TICKS_PER_MILLISEC(10));
     }
 
     // this function never returns

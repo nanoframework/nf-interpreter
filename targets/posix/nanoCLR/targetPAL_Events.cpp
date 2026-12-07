@@ -18,12 +18,13 @@ namespace
     std::mutex s_eventsMutex;
     std::condition_variable s_eventsCondition;
     uint32_t s_systemEvents = 0;
+    bool s_wakeupPending = false;
     std::atomic<uint64_t> s_boolTimerGeneration{0};
 } // namespace
 
 bool Events_Initialize_Platform()
 {
-    return true;
+    return Events_WakeupInitialize();
 }
 
 // All functions below are declared extern "C" in nanoPAL_Events.h.
@@ -33,6 +34,41 @@ extern "C"
 
 // Forward declaration — Events_Set is defined later in this block.
 void Events_Set(uint32_t events);
+
+bool Events_WakeupInitialize()
+{
+    return true;
+}
+
+void Events_WakeupSignal()
+{
+    {
+        std::lock_guard<std::mutex> lock(s_eventsMutex);
+        s_wakeupPending = true;
+    }
+
+    s_eventsCondition.notify_all();
+}
+
+void Events_WakeupWait(uint32_t timeoutMilliseconds)
+{
+    std::unique_lock<std::mutex> lock(s_eventsMutex);
+    auto signalled = [] { return s_wakeupPending; };
+
+    if (timeoutMilliseconds == EVENTS_TIMEOUT_INFINITE)
+    {
+        s_eventsCondition.wait(lock, signalled);
+    }
+    else
+    {
+        s_eventsCondition.wait_until(
+            lock,
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMilliseconds),
+            signalled);
+    }
+
+    s_wakeupPending = false;
+}
 
 void Events_SetBoolTimer(bool *timerCompleteFlag, uint32_t millisecondsFromNow)
 {
@@ -90,7 +126,7 @@ void Events_Set(uint32_t events)
         s_systemEvents |= events;
     }
 
-    s_eventsCondition.notify_all();
+    Events_WakeupSignal();
 }
 
 uint32_t Events_Get(uint32_t eventsOfInterest)
@@ -108,7 +144,7 @@ void Events_Clear(uint32_t events)
         s_systemEvents &= ~events;
     }
 
-    s_eventsCondition.notify_all();
+    Events_WakeupSignal();
 }
 
 uint32_t Events_MaskedRead(uint32_t events)
@@ -117,51 +153,31 @@ uint32_t Events_MaskedRead(uint32_t events)
     return s_systemEvents & events;
 }
 
+// blocks at most once, until a wake signal or the timeout
 uint32_t Events_WaitForEvents(uint32_t powerLevel, uint32_t wakeupSystemEvents, uint32_t timeoutMilliseconds)
 {
     (void)powerLevel;
 
-    std::unique_lock<std::mutex> lock(s_eventsMutex);
+    uint32_t events = Events_MaskedRead(wakeupSystemEvents);
 
-    if (timeoutMilliseconds == 0)
+    if (events || CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending))
     {
-        return s_systemEvents & wakeupSystemEvents;
+        return events;
     }
 
-    // Use a polling approach similar to the Win32 implementation: wait in short
-    // slices (10 ms) so we periodically re-check the event flags and the
-    // RebootPending / ExitPending conditions.  This avoids relying solely on
-    // condition_variable::notify_all() which, on some Linux libstdc++ versions,
-    // can exhibit missed-wakeup behaviour when detached timer threads race with
-    // the main CLR thread.
-    auto startTime = std::chrono::steady_clock::now();
-    auto endTime = (timeoutMilliseconds == static_cast<uint32_t>(-1))
-                       ? std::chrono::steady_clock::time_point::max()
-                       : startTime + std::chrono::milliseconds(timeoutMilliseconds);
+    bool ranContinuation = false;
 
-    while (true)
+    while (HAL_CONTINUATION::Dequeue_And_Execute())
     {
-        // Check if requested events are already set.
-        if ((s_systemEvents & wakeupSystemEvents) != 0)
-        {
-            return s_systemEvents & wakeupSystemEvents;
-        }
-
-        // Check if the CLR is shutting down — matches the Win32 implementation.
-        if (CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending))
-        {
-            return s_systemEvents & wakeupSystemEvents;
-        }
-
-        // Check for timeout expiry.
-        if (std::chrono::steady_clock::now() >= endTime)
-        {
-            return 0;
-        }
-
-        // Wait for at most 10 ms before re-checking.
-        s_eventsCondition.wait_for(lock, std::chrono::milliseconds(10));
+        ranContinuation = true;
     }
+
+    if (!ranContinuation)
+    {
+        Events_WakeupWait(timeoutMilliseconds);
+    }
+
+    return Events_MaskedRead(wakeupSystemEvents);
 }
 
 // set_Event_Callback matches the typedef in nanoPAL_Events.h: void (*)(void *)

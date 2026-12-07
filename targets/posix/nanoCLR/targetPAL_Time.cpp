@@ -20,9 +20,14 @@ extern "C" void Time_SetCompare(uint64_t compareValue)
     // Increment generation so any previously spawned timer thread exits without firing.
     uint64_t myGen = s_timerGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
 
+    if (compareValue == HAL_COMPLETION_IDLE_VALUE)
+    {
+        return;
+    }
+
     std::thread([compareValue, myGen]() {
         // Convert compare value (100ns ticks) to current time delta.
-        uint64_t nowTicks = HAL_Time_CurrentTime();
+        uint64_t nowTicks = HAL_Time_CurrentSysTicks();
 
         if (compareValue > nowTicks)
         {
@@ -50,8 +55,7 @@ extern "C" void Time_SetCompare(uint64_t compareValue)
         if (s_timerGeneration.load(std::memory_order_acquire) != myGen)
             return; // superseded after final sleep
 
-        // Fire the HAL completion queue and wake up any Events_WaitForEvents call.
+        // Fire the HAL completion queue, this also signals the event if anything expired.
         HAL_COMPLETION::DequeueAndExec();
-        Events_Set(SYSTEM_EVENT_FLAG_SYSTEM_TIMER);
     }).detach();
 }

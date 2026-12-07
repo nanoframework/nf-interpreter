@@ -142,6 +142,8 @@ void CC3220SF_LAUNCHXL_initGeneral(void)
     PRCMCC3200MCUInit();
     Power_init();
 
+    Power_setConstraint(PowerCC32XX_DISALLOW_LPDS);
+
     // enable clock on the DTHE
     MAP_PRCMPeripheralClkEnable(PRCM_DTHE, PRCM_RUN_MODE_CLK);
 
@@ -389,7 +391,7 @@ const PowerCC32XX_ConfigV1 PowerCC32XX_config = {
     .policyFxn = &PowerCC32XX_sleepPolicy,
     .enterLPDSHookFxn = NULL,
     .resumeLPDSHookFxn = NULL,
-    .enablePolicy = false,
+    .enablePolicy = true,
     .enableGPIOWakeupLPDS = true,
     .enableGPIOWakeupShutdown = true,
     .enableNetworkWakeupLPDS = true,

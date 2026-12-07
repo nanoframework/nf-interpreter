@@ -354,6 +354,8 @@ macro(nf_add_platform_sources target)
             ${CHIBIOS_CONTRIB_SOURCES}
         )
 
+        target_compile_definitions(${target}.elf PUBLIC -DCORTEX_ENABLE_WFI_IDLE=TRUE)
+        
         if(NF_FEATURE_HAS_MCUBOOT)
             target_link_libraries(${target}.elf
                 nf_mcuboot_port

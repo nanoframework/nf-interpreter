@@ -41,43 +41,27 @@ HRESULT Time_Uninitialize()
 
 void Time_SetCompare(uint64_t compareValueTicks)
 {
-    if (compareValueTicks == 0)
+    // need to stop the timer first, in case it's running
+    Clock_stop(nextEventTimer);
+
+    if (compareValueTicks != HAL_COMPLETION_IDLE_VALUE)
     {
-        // compare value is 0 so dequeue and schedule immediately
-        HAL_COMPLETION::DequeueAndExec();
-    }
-    else if (compareValueTicks == HAL_COMPLETION_IDLE_VALUE)
-    {
-        // wait for infinity, don't need to do anything here
-        return;
-    }
-    else
-    {
-        if (HAL_Time_CurrentSysTicks() >= compareValueTicks)
+        // read once, so the subtraction below can't underflow
+        uint64_t now = HAL_Time_CurrentSysTicks();
+
+        // always go through the timer, DequeueAndExec() must not be called from here
+        uint32_t delay = 1;
+
+        if (compareValueTicks > now)
         {
-            // already missed the event, dequeue and execute immediately
-            HAL_COMPLETION::DequeueAndExec();
+            compareValueTicks -= now;
+
+            // if clamped, the timer fires early and DequeueAndExec() sets it again
+            delay = compareValueTicks > UINT32_MAX ? UINT32_MAX : (uint32_t)compareValueTicks;
         }
-        else
-        {
-            // need to stop the timer, in case it's running
-            Clock_stop(nextEventTimer);
 
-            // compareValueTicks is the time (in sys ticks) that is being requested to fire an
-            // HAL_COMPLETION::DequeueAndExec() need to subtract the current system time to set when the timer will fire
-            compareValueTicks -= HAL_Time_CurrentSysTicks();
-
-            if (compareValueTicks == 0)
-            {
-                // compare value is 0 so dequeue and execute immediately
-                // no need to call the timer
-                HAL_COMPLETION::DequeueAndExec();
-                return;
-            }
-
-            // need to convert from milliseconds to ticks
-            Clock_setPeriod(nextEventTimer, compareValueTicks / Clock_tickPeriod);
-            Clock_start(nextEventTimer);
-        }
+        // one-shot timer (period is 0), so it's the timeout that has to be set
+        Clock_setTimeout(nextEventTimer, delay);
+        Clock_start(nextEventTimer);
     }
 }

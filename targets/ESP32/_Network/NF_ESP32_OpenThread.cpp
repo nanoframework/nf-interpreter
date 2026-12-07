@@ -125,24 +125,7 @@ static esp_netif_t *init_openthread_netif(const esp_openthread_platform_config_t
     return netif;
 }
 
-static esp_err_t powerSaveInit()
-{
-    esp_err_t rc = ESP_OK;
-#ifdef CONFIG_PM_ENABLE
-    int cur_cpu_freq_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
-
-    esp_pm_config_t pm_config = {
-        .max_freq_mhz = cur_cpu_freq_mhz,
-        .min_freq_mhz = cur_cpu_freq_mhz,
-#if CONFIG_FREERTOS_USE_TICKLESS_IDLE
-        .light_sleep_enable = true
-#endif
-    };
-
-    rc = esp_pm_configure(&pm_config);
-#endif
-    return rc;
-}
+extern "C" void Target_PowerManagementInit(bool enableLightSleep);
 
 static void setDeviceType(ThreadDeviceType devType, uint32_t pollPeriod)
 {
@@ -179,7 +162,7 @@ static void setDeviceType(ThreadDeviceType devType, uint32_t pollPeriod)
                 ESP_LOGE(TAG, "Failed to set OpenThread poll period.");
             }
 
-            powerSaveInit();
+            Target_PowerManagementInit(true);
             break;
     }
 
@@ -308,10 +291,8 @@ HRESULT OpenThreadCliOutput(CLR_RT_HeapBlock &arrayBlock)
     {
         CLR_RT_HeapBlock_Array *array;
 
-        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
-            arrayBlock,
-            cliOutputsList.size(),
-            g_CLR_RT_WellKnownTypes.String));
+        NANOCLR_CHECK_HRESULT(
+            CLR_RT_HeapBlock_Array::CreateInstance(arrayBlock, cliOutputsList.size(), g_CLR_RT_WellKnownTypes.String));
 
         array = arrayBlock.Array();
 
@@ -533,7 +514,16 @@ void JoinerStart(const char *pskc, const char *url)
 {
     otError oterr;
 
-    oterr = otJoinerStart(esp_openthread_get_instance(), pskc, url, nullptr, nullptr, nullptr, nullptr, JoinerCallback, nullptr);
+    oterr = otJoinerStart(
+        esp_openthread_get_instance(),
+        pskc,
+        url,
+        nullptr,
+        nullptr,
+        nullptr,
+        nullptr,
+        JoinerCallback,
+        nullptr);
     if (oterr != OT_ERROR_NONE)
     {
         JoinerCallback(oterr, nullptr);

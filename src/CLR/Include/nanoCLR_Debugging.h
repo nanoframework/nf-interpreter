@@ -133,10 +133,12 @@ struct CLR_DBG_Commands
     static const unsigned int c_Debugging_Thread_GetException            = 0x00020016; // Gets the current exception.
     static const unsigned int c_Debugging_Thread_Unwind                  = 0x00020017; // Unwinds to given stack frame.
     static const unsigned int c_Debugging_Thread_CreateEx                = 0x00020018; // Creates a new thread but Thread.CurrentThread will return the identity of the passed thread.
+    static const unsigned int c_Debugging_Thread_CreateGeneric           = 0x00020019; // Thread_CreateEx with type arguments.
     static const unsigned int c_Debugging_Thread_Get                     = 0x00021000; // Gets the current thread.
                                                                  
     static const unsigned int c_Debugging_Stack_Info                     = 0x00020020; // Gets more info on a stack frame.
     static const unsigned int c_Debugging_Stack_SetIP                    = 0x00020021; // Sets the IP on a given thread.
+    static const unsigned int c_Debugging_Stack_GenericContext           = 0x00020022; // Gets the type arguments of a stack frame.
                                                                  
     static const unsigned int c_Debugging_Value_ResizeScratchPad         = 0x00020030; // Resizes the scratchpad area.
     static const unsigned int c_Debugging_Value_GetStack                 = 0x00020031; // Reads a value from the stack frame.
@@ -150,6 +152,9 @@ struct CLR_DBG_Commands
     static const unsigned int c_Debugging_Value_AllocateString           = 0x00020039; // Creates a new instance of a string.
     static const unsigned int c_Debugging_Value_AllocateArray            = 0x0002003A; // Creates a new instance of an array.
     static const unsigned int c_Debugging_Value_Assign                   = 0x0002003B; // Assigns a value to another value.
+    static const unsigned int c_Debugging_Value_GetGenericStaticField    = 0x0002003C; // Reads a static field of a closed generic type.
+    static const unsigned int c_Debugging_Value_GenericContext           = 0x0002003D; // Closed declaring type of a method for an object.
+    static const unsigned int c_Debugging_Value_AllocateGenericObject    = 0x0002003E; // Creates a new instance of a closed generic type.
                                                                  
     static const unsigned int c_Debugging_TypeSys_Assemblies             = 0x00020040; // Lists all the assemblies in the system.
     static const unsigned int c_Debugging_TypeSys_AppDomains             = 0x00020044; // Lists all the AppDomans loaded.
@@ -551,6 +556,59 @@ struct CLR_DBG_Commands
         CLR_UINT32 m_depthOfEvalStack;
     };
 
+    struct Debugging_Stack_GenericContext
+    {
+        static const CLR_UINT32 c_MaxNodes = 32;
+
+        CLR_UINT32 m_pid;
+        CLR_UINT32 m_depth;
+
+        struct Node
+        {
+            CLR_RT_TypeDef_Index m_td;
+            CLR_UINT8 m_dt;
+            CLR_UINT8 m_levels;
+            CLR_UINT8 m_argCount;
+            CLR_UINT8 m_position;
+        };
+
+        struct Reply
+        {
+            CLR_UINT32 m_typeNodes;
+            CLR_UINT32 m_methodArguments;
+            CLR_UINT32 m_methodNodes;
+            Node m_nodes[c_MaxNodes];
+        };
+    };
+
+    struct Debugging_Thread_CreateGeneric
+    {
+        CLR_RT_MethodDef_Index m_md;
+        int m_scratchPad;
+        CLR_UINT32 m_pid;
+
+        CLR_UINT32 m_typeNodes;
+        CLR_UINT32 m_methodArguments;
+        CLR_UINT32 m_methodNodes;
+        Debugging_Stack_GenericContext::Node m_nodes[Debugging_Stack_GenericContext::c_MaxNodes];
+
+        struct Reply
+        {
+            CLR_UINT32 m_pid;
+        };
+    };
+
+    struct Debugging_Value_GetGenericStaticField
+    {
+        CLR_RT_FieldDef_Index m_fd;
+        CLR_UINT32 m_typeNodes;
+        Debugging_Stack_GenericContext::Node m_nodes[Debugging_Stack_GenericContext::c_MaxNodes];
+
+        //
+        // The reply is an array of Debugging_Value
+        //
+    };
+
     //--//
 
 
@@ -703,6 +761,27 @@ struct CLR_DBG_Commands
     {
         int                  m_index;
         CLR_RT_TypeDef_Index m_td;
+
+        //
+        // The reply is an array of Debugging_Value
+        //
+    };
+
+    struct Debugging_Value_GenericContext
+    {
+        CLR_UINT32 m_heapblock;
+        CLR_RT_MethodDef_Index m_md;
+
+        //
+        // The reply is a Debugging_Stack_GenericContext::Reply
+        //
+    };
+
+    struct Debugging_Value_AllocateGenericObject
+    {
+        int m_index;
+        CLR_UINT32 m_typeNodes;
+        Debugging_Stack_GenericContext::Node m_nodes[Debugging_Stack_GenericContext::c_MaxNodes];
 
         //
         // The reply is an array of Debugging_Value
@@ -937,6 +1016,18 @@ private:
     bool               CheckFieldDef ( const CLR_RT_FieldDef_Index&  fd     , CLR_RT_FieldDef_Instance&  inst );
     bool               CheckMethodDef( const CLR_RT_MethodDef_Index& md     , CLR_RT_MethodDef_Instance& inst );
 
+    bool CheckTypeNodes(const struct CLR_RT_GenericInstanceNode *nodes, int count, int trees);
+    bool FindClosedType(
+        const CLR_DBG_Commands::Debugging_Stack_GenericContext::Node *wireNodes,
+        CLR_UINT32 count,
+        const CLR_RT_TypeDef_Index &declaring,
+        struct CLR_RT_GenericInstance *&record);
+    bool FindMethodArguments(
+        const CLR_DBG_Commands::Debugging_Stack_GenericContext::Node *wireNodes,
+        CLR_UINT32 count,
+        CLR_UINT32 arguments,
+        CLR_RT_MethodSpec_Index &methodSpec);
+
     bool               GetValue( WP_Message *msg, CLR_RT_HeapBlock *ptr, CLR_RT_HeapBlock *reference, CLR_RT_TypeDef_Instance *pTD);
 
     bool AllocateAndQueueMessage( CLR_UINT32 cmd, unsigned int length, unsigned char *data, CLR_RT_HeapBlock_EndPoint::Port port, CLR_RT_HeapBlock_EndPoint::Address addr, CLR_UINT32 found );
@@ -1007,6 +1098,9 @@ public:
                                              
     static bool Debugging_Stack_Info                    ( WP_Message *msg );
     static bool Debugging_Stack_SetIP                   ( WP_Message *msg );
+    static bool Debugging_Stack_GenericContext          ( WP_Message *msg );
+    static bool Debugging_Thread_CreateGeneric          ( WP_Message *msg );
+    static bool Debugging_Value_GetGenericStaticField   ( WP_Message *msg );
                                              
     static bool Debugging_Value_ResizeScratchPad        ( WP_Message *msg );
     static bool Debugging_Value_GetStack                ( WP_Message *msg );
@@ -1017,6 +1111,8 @@ public:
     static bool Debugging_Value_SetBlock                ( WP_Message *msg );
     static bool Debugging_Value_SetArray                ( WP_Message *msg );
     static bool Debugging_Value_AllocateObject          ( WP_Message *msg );
+    static bool Debugging_Value_GenericContext          ( WP_Message *msg );
+    static bool Debugging_Value_AllocateGenericObject   ( WP_Message *msg );
     static bool Debugging_Value_AllocateString          ( WP_Message *msg );
     static bool Debugging_Value_AllocateArray           ( WP_Message *msg );
     static bool Debugging_Value_Assign                  ( WP_Message *msg );

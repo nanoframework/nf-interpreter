@@ -219,7 +219,6 @@ extern "C"
 #endif
 
     void CPU_Reset();
-    void CPU_Sleep(SLEEP_LEVEL_type level, uint64_t wakeEvents);
     void CPU_SetPowerMode(PowerLevel_type powerLevel);
     // platform specific handler for power mode changes (may be empty)
     void CPU_SetPowerModePlatform(PowerLevel_type powerLevel);

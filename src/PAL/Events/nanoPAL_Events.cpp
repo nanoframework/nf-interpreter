@@ -5,6 +5,9 @@
 //
 
 #include <nanoPAL_Events.h>
+#include <nanoPAL.h>
+#include <nanoCLR_Runtime.h>
+#include <nanoHAL_Watchdog.h>
 
 static uint32_t systemEvents;
 
@@ -35,6 +38,8 @@ __nfweak void Events_Set(uint32_t events)
 #else
     __atomic_fetch_or(&systemEvents, events, __ATOMIC_RELAXED);
 #endif
+
+    Events_WakeupSignal();
 
     if (g_Event_Callback != nullptr)
     {
@@ -74,6 +79,49 @@ __nfweak void Events_SetCallback(set_Event_Callback pfn, void *arg)
 
     g_Event_Callback = pfn;
     g_Event_Callback_Arg = arg;
+}
+
+__nfweak uint32_t Events_WaitForEvents(uint32_t powerLevel, uint32_t wakeupSystemEvents, uint32_t timeoutMilliseconds)
+{
+    (void)powerLevel;
+
+#if defined(HAL_PROFILE_ENABLED)
+    Events_WaitForEvents_Calls++;
+#endif
+
+    uint32_t events = Events_MaskedRead(wakeupSystemEvents);
+
+    if (events || CLR_EE_DBG_IS(RebootPending) || CLR_EE_DBG_IS(ExitPending))
+    {
+        return events;
+    }
+
+    if (!SystemState_QueryNoLock(SYSTEM_STATE_NO_CONTINUATIONS))
+    {
+        bool ranContinuation = false;
+
+        while (HAL_CONTINUATION::Dequeue_And_Execute())
+        {
+            ranContinuation = true;
+        }
+
+        if (ranContinuation)
+        {
+            return Events_MaskedRead(wakeupSystemEvents);
+        }
+    }
+
+    EVENTS_HEART_BEAT;
+
+    uint32_t maxSleepMilliseconds = Watchdog_GetMaxSleepMilliseconds();
+
+    Watchdog_Reset();
+
+    Events_WakeupWait(timeoutMilliseconds < maxSleepMilliseconds ? timeoutMilliseconds : maxSleepMilliseconds);
+
+    Watchdog_Reset();
+
+    return Events_MaskedRead(wakeupSystemEvents);
 }
 
 bool Events_Initialize()

@@ -19,10 +19,8 @@ void ReceiverThread(void *argument)
     // loop forever
     while (1)
     {
+        // blocks on the transport
         WP_Message_Process();
-
-        // Allow other tasks a chance to run
-        vTaskDelay(1);
     }
 
     // nothing to deinitialize or cleanup, so it's safe to return

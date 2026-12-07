@@ -622,6 +622,8 @@ bool CLR_DBG_Debugger::Monitor_Ping(WP_Message *msg)
         }
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     return true;
 }
 
@@ -1295,6 +1297,8 @@ bool CLR_DBG_Debugger::Monitor_Reboot(WP_Message *msg)
         g_CLR_RT_ExecutionEngine.m_iReboot_Options = cmd->m_flags;
 
         CLR_EE_DBG_SET(RebootPending);
+
+        ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
     }
 
     return true;
@@ -1580,10 +1584,8 @@ bool CLR_DBG_Debugger::Debugging_Execution_ChangeConditions(WP_Message *msg)
         }
 #endif
 
-#ifdef VIRTTUAL_DEVICE
         // fire event with update on debugger activity
         ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
-#endif // VIRTTUAL_DEVICE
     }
 
     return true;
@@ -1934,7 +1936,7 @@ bool CLR_DBG_Debugger::Debugging_UpgradeToSsl(WP_Message *msg)
 
     WP_ReplyToCommand(msg, true, true, &reply, sizeof(CLR_DBG_Commands::Debugging_UpgradeToSsl::Reply));
 
-    Events_WaitForEvents(0, 300);
+    PLATFORM_DELAY(300);
 
     return true == DebuggerPort_UpgradeToSsl(HalSystemConfig.DebuggerPort, cmd->m_flags);
 }
@@ -2283,7 +2285,64 @@ CLR_RT_StackFrame *CLR_DBG_Debugger::CheckStackFrame(CLR_INT32 pid, CLR_UINT32 d
 
 //--//
 
-static HRESULT Debugging_Thread_Create_Helper(CLR_RT_MethodDef_Index &md, CLR_RT_Thread *&th, CLR_INT32 pid)
+static HRESULT InitializeGenericArgument(
+    CLR_RT_HeapBlock &ref,
+    const CLR_RT_SignatureParser::Element &element,
+    const CLR_RT_TypeSpec_Index &typeSpec,
+    const CLR_RT_MethodSpec_Index &methodSpec)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+    NANOCLR_HEADER();
+
+    CLR_RT_SignatureParser argument;
+    CLR_RT_SignatureParser::Element res;
+    CLR_RT_TypeDef_Instance inst{};
+    NanoCLRDataType dt = DATATYPE_OBJECT;
+
+    if (!CLR_RT_TypeSystem::PositionAtParameterArgument(element, &typeSpec, &methodSpec, argument))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+    }
+
+    NANOCLR_CHECK_HRESULT(argument.AdvanceParameter(res));
+
+    if (element.Levels == 0 && res.Levels == 0)
+    {
+        if (!inst.InitializeFromIndex(res.Class))
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+        }
+
+        dt = (NanoCLRDataType)inst.target->dataType;
+
+        if (dt == DATATYPE_VALUETYPE)
+        {
+            if (inst.target->genericParamCount > 0)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+            }
+
+            NANOCLR_SET_AND_LEAVE(g_CLR_RT_ExecutionEngine.NewObject(ref, inst));
+        }
+
+        if (c_CLR_RT_DataTypeLookup[dt].m_flags & CLR_RT_DataTypeLookup::c_Reference)
+        {
+            dt = DATATYPE_OBJECT;
+        }
+    }
+
+    ref.SetDataId(CLR_RT_HEAPBLOCK_RAW_ID(dt, CLR_RT_HeapBlock::HB_Alive, 1));
+    ref.ClearData();
+
+    NANOCLR_NOCLEANUP();
+}
+
+static HRESULT Debugging_Thread_Create_Helper(
+    CLR_RT_MethodDef_Index &md,
+    CLR_RT_Thread *&th,
+    CLR_INT32 pid,
+    const CLR_RT_TypeSpec_Index &typeSpec,
+    const CLR_RT_MethodSpec_Index &methodSpec)
 {
     NATIVE_PROFILE_CLR_DEBUGGER();
     NANOCLR_HEADER();
@@ -2296,6 +2355,9 @@ static HRESULT Debugging_Thread_Create_Helper(CLR_RT_MethodDef_Index &md, CLR_RT
     th = nullptr;
 
     NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Delegate::CreateInstance(ref, md, nullptr));
+
+    ref.DereferenceDelegate()->m_genericTypeSpec = typeSpec;
+    ref.DereferenceDelegate()->m_genericMethodSpec = methodSpec;
 
     NANOCLR_CHECK_HRESULT(
         g_CLR_RT_ExecutionEngine.NewThread(th, ref.DereferenceDelegate(), ThreadPriority::Highest, -1));
@@ -2328,7 +2390,7 @@ static HRESULT Debugging_Thread_Create_Helper(CLR_RT_MethodDef_Index &md, CLR_RT
             //
             // Skip return value.
             //
-            NANOCLR_CHECK_HRESULT(parser.Advance(res));
+            NANOCLR_CHECK_HRESULT(parser.AdvanceParameter(res));
 
             //
             // None of the arguments can be ByRef.
@@ -2338,7 +2400,7 @@ static HRESULT Debugging_Thread_Create_Helper(CLR_RT_MethodDef_Index &md, CLR_RT
 
                 for (; parser2.Available() > 0;)
                 {
-                    NANOCLR_CHECK_HRESULT(parser2.Advance(res));
+                    NANOCLR_CHECK_HRESULT(parser2.AdvanceParameter(res));
 
                     if (res.IsByRef)
                     {
@@ -2349,7 +2411,29 @@ static HRESULT Debugging_Thread_Create_Helper(CLR_RT_MethodDef_Index &md, CLR_RT
 
             for (CLR_UINT8 i = 0; i < numArgs; i++, args++)
             {
-                NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.InitializeReference(*args, parser));
+                CLR_RT_SignatureParser argument = parser;
+
+                CLR_RT_SignatureParser peek = parser;
+
+                NANOCLR_CHECK_HRESULT(peek.Advance(res));
+
+                if (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR)
+                {
+                    NANOCLR_CHECK_HRESULT(InitializeGenericArgument(*args, res, typeSpec, methodSpec));
+                }
+                else
+                {
+                    CLR_RT_TypeSpec_Instance owner{};
+
+                    owner.InitializeFromIndex(typeSpec);
+
+                    NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.InitializeReference(
+                        *args,
+                        argument,
+                        NANOCLR_INDEX_IS_VALID(typeSpec) ? &owner : nullptr));
+                }
+
+                NANOCLR_CHECK_HRESULT(parser.AdvanceParameter(res));
             }
         }
     }
@@ -2376,7 +2460,12 @@ bool CLR_DBG_Debugger::Debugging_Thread_CreateEx(WP_Message *msg)
     CLR_DBG_Commands::Debugging_Thread_CreateEx::Reply cmdReply;
     CLR_RT_Thread *th;
 
-    if (SUCCEEDED(Debugging_Thread_Create_Helper(cmd->m_md, th, cmd->m_pid)))
+    CLR_RT_TypeSpec_Index typeSpec;
+    CLR_RT_MethodSpec_Index methodSpec;
+    typeSpec.Clear();
+    methodSpec.Clear();
+
+    if (SUCCEEDED(Debugging_Thread_Create_Helper(cmd->m_md, th, cmd->m_pid, typeSpec, methodSpec)))
     {
         th->m_scratchPad = cmd->m_scratchPad;
 
@@ -2387,7 +2476,157 @@ bool CLR_DBG_Debugger::Debugging_Thread_CreateEx(WP_Message *msg)
         cmdReply.m_pid = -1;
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(CLR_DBG_Commands::Debugging_Thread_CreateEx::Reply));
+
+    return true;
+}
+
+bool CLR_DBG_Debugger::CheckTypeNodes(const CLR_RT_GenericInstanceNode *nodes, int count, int trees)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    int pending = trees;
+
+    for (int i = 0; i < count; i++)
+    {
+        CLR_RT_TypeDef_Instance inst{};
+
+        if (pending <= 0 || nodes[i].DataType == DATATYPE_VAR || nodes[i].DataType == DATATYPE_MVAR ||
+            !g_CLR_DBG_Debugger->CheckTypeDef(nodes[i].Class, inst) ||
+            nodes[i].ArgCount != inst.target->genericParamCount)
+        {
+            return false;
+        }
+
+        pending += nodes[i].ArgCount - 1;
+    }
+
+    return pending == 0;
+}
+
+bool CLR_DBG_Debugger::FindClosedType(
+    const CLR_DBG_Commands::Debugging_Stack_GenericContext::Node *wireNodes,
+    CLR_UINT32 count,
+    const CLR_RT_TypeDef_Index &declaring,
+    CLR_RT_GenericInstance *&record)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *nodes = (const CLR_RT_GenericInstanceNode *)wireNodes;
+
+    if (count == 0 || count > CLR_RT_GenericInstance::c_MaxNodes || nodes[0].Class.data != declaring.data ||
+        !CheckTypeNodes(nodes, count, 1))
+    {
+        return false;
+    }
+
+    record = CLR_RT_TypeSystem::FindOrCreateGenericInstanceByNodes(nodes, count);
+
+    return record != nullptr;
+}
+
+bool CLR_DBG_Debugger::FindMethodArguments(
+    const CLR_DBG_Commands::Debugging_Stack_GenericContext::Node *wireNodes,
+    CLR_UINT32 count,
+    CLR_UINT32 arguments,
+    CLR_RT_MethodSpec_Index &methodSpec)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *source = (const CLR_RT_GenericInstanceNode *)wireNodes;
+    CLR_RT_GenericInstanceNode nodes[CLR_RT_GenericInstance::c_MaxNodes];
+
+    if (count == 0 || count >= CLR_RT_GenericInstance::c_MaxNodes || !CheckTypeNodes(source, count, arguments))
+    {
+        return false;
+    }
+
+    nodes[0].Class.Clear();
+    nodes[0].DataType = DATATYPE_VOID;
+    nodes[0].Levels = 0;
+    nodes[0].ArgCount = (CLR_UINT8)arguments;
+    nodes[0].Position = 0;
+    memcpy(&nodes[1], source, count * sizeof(CLR_RT_GenericInstanceNode));
+
+    CLR_RT_GenericInstance *record = CLR_RT_TypeSystem::FindOrCreateGenericInstanceByNodes(nodes, count + 1);
+
+    if (record == nullptr)
+    {
+        return false;
+    }
+
+    methodSpec.data = record->m_self.data;
+
+    return true;
+}
+
+static bool HasGenericNodes(const WP_Message *msg, size_t offset, CLR_UINT32 typeNodes, CLR_UINT32 methodNodes = 0)
+{
+    const CLR_UINT32 max = CLR_DBG_Commands::Debugging_Stack_GenericContext::c_MaxNodes;
+
+    return typeNodes <= max && methodNodes <= max - typeNodes &&
+           msg->m_header.m_size >=
+               offset + (typeNodes + methodNodes) * sizeof(CLR_DBG_Commands::Debugging_Stack_GenericContext::Node);
+}
+
+bool CLR_DBG_Debugger::Debugging_Thread_CreateGeneric(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *cmd = (CLR_DBG_Commands::Debugging_Thread_CreateGeneric *)msg->m_payload;
+    CLR_DBG_Commands::Debugging_Thread_CreateGeneric::Reply cmdReply;
+    CLR_RT_MethodDef_Instance inst{};
+    CLR_RT_TypeDef_Instance declaring{};
+    CLR_RT_TypeSpec_Index typeSpec;
+    CLR_RT_MethodSpec_Index methodSpec;
+    CLR_RT_Thread *th;
+    typeSpec.Clear();
+    methodSpec.Clear();
+
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Thread_CreateGeneric, m_nodes);
+
+    if (msg->m_header.m_size < nodesOffset || !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes, cmd->m_methodNodes))
+    {
+        return false;
+    }
+
+    cmdReply.m_pid = -1;
+
+    bool valid = g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) && declaring.InitializeFromMethod(inst);
+
+    if (valid && declaring.target->genericParamCount > 0)
+    {
+        CLR_RT_GenericInstance *record = nullptr;
+
+        valid = g_CLR_DBG_Debugger->FindClosedType(cmd->m_nodes, cmd->m_typeNodes, declaring, record);
+
+        if (valid)
+        {
+            typeSpec = record->m_self;
+        }
+    }
+
+    if (valid && inst.target->genericParamCount > 0)
+    {
+        valid = cmd->m_methodArguments == inst.target->genericParamCount && g_CLR_DBG_Debugger->FindMethodArguments(
+                                                                                &cmd->m_nodes[cmd->m_typeNodes],
+                                                                                cmd->m_methodNodes,
+                                                                                cmd->m_methodArguments,
+                                                                                methodSpec);
+    }
+
+    if (valid && SUCCEEDED(Debugging_Thread_Create_Helper(cmd->m_md, th, cmd->m_pid, typeSpec, methodSpec)))
+    {
+        th->m_scratchPad = cmd->m_scratchPad;
+
+        cmdReply.m_pid = th->m_pid;
+    }
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
 
     return true;
 }
@@ -2454,6 +2693,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Kill(WP_Message *msg)
         cmdReply.m_result = 0;
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(CLR_DBG_Commands::Debugging_Thread_Kill::Reply));
 
     return true;
@@ -2471,6 +2712,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Suspend(WP_Message *msg)
         th->Suspend();
     }
 
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
+
     WP_ReplyToCommand(msg, th != nullptr, false, nullptr, 0);
 
     return true;
@@ -2487,6 +2730,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Resume(WP_Message *msg)
     {
         th->Resume();
     }
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 
     WP_ReplyToCommand(msg, th != nullptr, false, nullptr, 0);
 
@@ -2643,6 +2888,8 @@ bool CLR_DBG_Debugger::Debugging_Thread_Unwind(WP_Message *msg)
 
         us.SetPhase(CLR_RT_Thread::UnwindStack::p_2_RunningFinallys_0);
     }
+
+    ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
 
     WP_ReplyToCommand(msg, true, false, nullptr, 0);
 
@@ -2817,6 +3064,355 @@ static CLR_RT_HeapBlock *GetScratchPad_Helper(int index)
 
 //--//
 
+static bool GetClosedOwner(
+    CLR_RT_TypeDef_Index type,
+    CLR_RT_TypeSpec_Index context,
+    const CLR_RT_TypeDef_Index &declaring,
+    CLR_RT_TypeSpec_Index &owner)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    CLR_RT_TypeDef_Instance inst{};
+
+    if (!inst.InitializeFromIndex(type))
+    {
+        return false;
+    }
+
+    while (inst.data != declaring.data)
+    {
+        CLR_RT_TypeSpec_Index base;
+        base.Clear();
+
+        if (FAILED(CLR_RT_TypeSystem::GetClosedGenericBase(inst, &context, base)) || !inst.SwitchToParent())
+        {
+            return false;
+        }
+
+        context = base;
+    }
+
+    owner = context;
+
+    return NANOCLR_INDEX_IS_VALID(owner);
+}
+
+static bool GetClosedOwnerFromObject(
+    const CLR_RT_HeapBlock *obj,
+    const CLR_RT_TypeDef_Index &declaring,
+    CLR_RT_TypeSpec_Index &owner)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    while (obj != nullptr && (obj->DataType() == DATATYPE_OBJECT || obj->DataType() == DATATYPE_BYREF))
+    {
+        obj = obj->Dereference();
+    }
+
+    if (obj == nullptr || (obj->DataType() != DATATYPE_CLASS && obj->DataType() != DATATYPE_VALUETYPE))
+    {
+        return false;
+    }
+
+    CLR_RT_TypeSpec_Index context;
+    context.Clear();
+
+    if (obj->IsAGenericInstance())
+    {
+        context = obj->ObjectGenericType();
+    }
+
+    return GetClosedOwner(obj->ObjectCls(), context, declaring, owner);
+}
+
+// Closed instance of the method's declaring type in a stack frame
+static bool GetFrameOwner(CLR_RT_MethodDef_Instance &md, const CLR_RT_HeapBlock *args, CLR_RT_TypeSpec_Index &owner)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    CLR_RT_TypeDef_Instance declaring{};
+
+    if (!declaring.InitializeFromMethod(md))
+    {
+        return false;
+    }
+
+    if ((md.target->flags & CLR_RECORD_METHODDEF::MD_Static) == 0 && GetClosedOwnerFromObject(args, declaring, owner))
+    {
+        return true;
+    }
+
+    CLR_RT_TypeSpec_Instance spec{};
+
+    return md.genericType != nullptr && NANOCLR_INDEX_IS_VALID(*md.genericType) &&
+           spec.InitializeFromIndex(*md.genericType) &&
+           GetClosedOwner(spec.genericTypeDef, *md.genericType, declaring, owner);
+}
+
+static HRESULT GetStackSlotType(
+    CLR_RT_MethodDef_Instance &md,
+    const CLR_RT_HeapBlock *args,
+    bool isArgument,
+    CLR_UINT32 index,
+    CLR_RT_TypeDescriptor &desc,
+    NanoCLRDataType &dataType)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+    NANOCLR_HEADER();
+
+    CLR_RT_SignatureParser parser{};
+    CLR_RT_SignatureParser::Element res;
+    bool hasThis = false;
+
+    if (isArgument)
+    {
+        parser.Initialize_MethodSignature(&md);
+
+        hasThis = (parser.Flags & PIMAGE_CEE_CS_CALLCONV_HASTHIS) != 0;
+
+        if (hasThis)
+        {
+            if (index == 0)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+            }
+
+            index--;
+        }
+
+        index++;
+    }
+    else
+    {
+        parser.Initialize_MethodLocals(md.assembly, md.target);
+    }
+
+    while (index-- > 0)
+    {
+        NANOCLR_CHECK_HRESULT(parser.AdvanceParameter(res));
+    }
+
+    {
+        CLR_RT_SignatureParser at = parser;
+
+        NANOCLR_CHECK_HRESULT(parser.AdvanceParameter(res));
+
+        if (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR)
+        {
+            CLR_RT_TypeSpec_Index owner;
+            owner.Clear();
+
+            if (res.DataType == DATATYPE_VAR && !GetFrameOwner(md, args, owner))
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+            }
+
+            NANOCLR_CHECK_HRESULT(desc.InitializeFromClosedSignature(at, &owner, nullptr, nullptr, nullptr, &md));
+
+            dataType = (NanoCLRDataType)desc.m_handlerCls.target->dataType;
+        }
+        else
+        {
+            NANOCLR_CHECK_HRESULT(desc.InitializeFromType(res.Class));
+
+            dataType = res.DataType;
+        }
+    }
+
+    NANOCLR_NOCLEANUP();
+}
+
+static_assert(
+    sizeof(CLR_DBG_Commands::Debugging_Stack_GenericContext::Node) == sizeof(CLR_RT_GenericInstanceNode),
+    "Debugging_Stack_GenericContext node layout changed");
+
+static bool AppendContextNodes(
+    CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply &reply,
+    CLR_UINT32 &used,
+    const CLR_RT_GenericInstanceNode *nodes,
+    int count)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    if (count <= 0 || used + count > CLR_DBG_Commands::Debugging_Stack_GenericContext::c_MaxNodes)
+    {
+        return false;
+    }
+
+    memcpy(&reply.m_nodes[used], nodes, count * sizeof(CLR_RT_GenericInstanceNode));
+    used += count;
+
+    return true;
+}
+
+static void AppendOwnerNodes(
+    CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply &reply,
+    CLR_UINT32 &used,
+    const CLR_RT_TypeSpec_Index &owner)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    CLR_RT_TypeSpec_Instance spec{};
+
+    if (!spec.InitializeFromIndex(owner))
+    {
+        return;
+    }
+
+    CLR_RT_GenericInstance *record = CLR_RT_TypeSystem::FindOrCreateGenericInstance(spec);
+
+    if (record != nullptr && (record->m_flags & CLR_RT_GenericInstance::c_Open) == 0 &&
+        AppendContextNodes(reply, used, record->m_nodes, record->m_nodeCount))
+    {
+        reply.m_typeNodes = used;
+    }
+}
+
+static void ReplyGenericContext(WP_Message *msg, CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply &reply)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    WP_ReplyToCommand(
+        msg,
+        true,
+        false,
+        &reply,
+        (int)(offsetof(CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply, m_nodes) +
+              (reply.m_typeNodes + reply.m_methodNodes) * sizeof(reply.m_nodes[0])));
+}
+
+static bool AppendMethodArgument(
+    CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply &reply,
+    CLR_UINT32 &used,
+    CLR_RT_MethodSpec_Instance &spec,
+    int position)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    CLR_RT_SignatureParser argument;
+
+    if (!spec.PositionAtGenericArgument(position, argument))
+    {
+        return false;
+    }
+
+    CLR_RT_SignatureParser peek = argument;
+    CLR_RT_SignatureParser::Element res;
+
+    if (FAILED(peek.Advance(res)))
+    {
+        return false;
+    }
+
+    if (res.DataType == DATATYPE_GENERICINST)
+    {
+        CLR_RT_GenericTarget target;
+
+        return CLR_RT_TypeSystem::CollectGenericTarget(argument, nullptr, nullptr, target, true) == S_OK &&
+               AppendContextNodes(reply, used, target.m_nodes, target.m_count);
+    }
+
+    if (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR || !NANOCLR_INDEX_IS_VALID(res.Class))
+    {
+        return false;
+    }
+
+    CLR_RT_GenericInstanceNode node{};
+    node.Class = res.Class;
+    node.DataType = (CLR_UINT8)res.DataType;
+    node.Levels = (CLR_UINT8)res.Levels;
+
+    return AppendContextNodes(reply, used, &node, 1);
+}
+
+bool CLR_DBG_Debugger::Debugging_Stack_GenericContext(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *cmd = (CLR_DBG_Commands::Debugging_Stack_GenericContext *)msg->m_payload;
+    CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply reply{};
+    CLR_RT_StackFrame *call;
+    bool isInline = false;
+
+    if (msg->m_header.m_size < sizeof(*cmd) ||
+        (call = g_CLR_DBG_Debugger->CheckStackFrame(cmd->m_pid, cmd->m_depth, isInline)) == nullptr)
+    {
+        return false;
+    }
+
+#ifndef NANOCLR_NO_IL_INLINE
+    CLR_RT_MethodDef_Instance &md = isInline ? call->m_inlineFrame->m_frame.m_call : call->m_call;
+    const CLR_RT_HeapBlock *args = isInline ? call->m_inlineFrame->m_frame.m_args : call->m_arguments;
+#else
+    CLR_RT_MethodDef_Instance &md = call->m_call;
+    const CLR_RT_HeapBlock *args = call->m_arguments;
+#endif
+
+    CLR_UINT32 used = 0;
+    CLR_RT_TypeSpec_Index owner;
+    owner.Clear();
+
+    if (GetFrameOwner(md, args, owner))
+    {
+        AppendOwnerNodes(reply, used, owner);
+    }
+
+    CLR_RT_MethodSpec_Instance methodSpec{};
+
+    if (md.target->genericParamCount > 0 && NANOCLR_INDEX_IS_VALID(md.methodSpec) &&
+        methodSpec.InitializeFromIndex(md.methodSpec))
+    {
+        int position = 0;
+
+        while (position < md.target->genericParamCount && AppendMethodArgument(reply, used, methodSpec, position))
+        {
+            position++;
+        }
+
+        // all of the method's arguments or none
+        if (position == md.target->genericParamCount)
+        {
+            reply.m_methodArguments = position;
+            reply.m_methodNodes = used - reply.m_typeNodes;
+        }
+    }
+
+    ReplyGenericContext(msg, reply);
+
+    return true;
+}
+
+bool CLR_DBG_Debugger::Debugging_Value_GenericContext(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *cmd = (CLR_DBG_Commands::Debugging_Value_GenericContext *)msg->m_payload;
+    CLR_DBG_Commands::Debugging_Stack_GenericContext::Reply reply{};
+    CLR_RT_MethodDef_Instance inst{};
+    CLR_RT_TypeDef_Instance declaring{};
+    CLR_RT_HeapBlock tmp;
+    CLR_RT_TypeSpec_Index owner;
+    CLR_UINT32 used = 0;
+    owner.Clear();
+
+    if (msg->m_header.m_size < sizeof(*cmd) || !g_CLR_DBG_Debugger->CheckMethodDef(cmd->m_md, inst) ||
+        !declaring.InitializeFromMethod(inst))
+    {
+        return false;
+    }
+
+    tmp.SetObjectReference(HandleToHeapBlock(cmd->m_heapblock));
+
+    if (GetClosedOwnerFromObject(&tmp, declaring, owner))
+    {
+        AppendOwnerNodes(reply, used, owner);
+    }
+
+    ReplyGenericContext(msg, reply);
+
+    return true;
+}
+
 bool CLR_DBG_Debugger::Debugging_Value_ResizeScratchPad(WP_Message *msg)
 {
     NATIVE_PROFILE_CLR_DEBUGGER();
@@ -2925,128 +3521,32 @@ bool CLR_DBG_Debugger::Debugging_Value_GetStack(WP_Message *msg)
 
         if (cmd->m_kind != CLR_DBG_Commands::Debugging_Value_GetStack::c_EvalStack && IsBlockEnumMaybe(blk))
         {
-            CLR_UINT32 iElement = cmd->m_index;
-            CLR_RT_SignatureParser parser{};
-            CLR_RT_SignatureParser::Element res;
             CLR_RT_TypeDescriptor desc{};
-            CLR_RT_TypeDef_Index targetClass;
             NanoCLRDataType targetDataType;
 
-            if (cmd->m_kind == CLR_DBG_Commands::Debugging_Value_GetStack::c_Argument)
+#ifndef NANOCLR_NO_IL_INLINE
+            const CLR_RT_HeapBlock *args = isInline ? call->m_inlineFrame->m_frame.m_args : call->m_arguments;
+#else
+            const CLR_RT_HeapBlock *args = call->m_arguments;
+#endif
+
+            if (SUCCEEDED(GetStackSlotType(
+                    md,
+                    args,
+                    cmd->m_kind == CLR_DBG_Commands::Debugging_Value_GetStack::c_Argument,
+                    cmd->m_index,
+                    desc,
+                    targetDataType)))
             {
-                parser.Initialize_MethodSignature(&md);
-
-                iElement++; // Skip the return value, always at the head of the signature.
-
-                if (parser.Flags & PIMAGE_CEE_CS_CALLCONV_HASTHIS)
+                if (c_CLR_RT_DataTypeLookup[blk->DataType()].m_sizeInBytes == sizeof(CLR_INT32) &&
+                    c_CLR_RT_DataTypeLookup[targetDataType].m_sizeInBytes < sizeof(CLR_INT32))
                 {
-                    if (iElement == 0)
-                    {
-                        // The requested argument is the "this" argument, it can never be a primitive.
-                        return false;
-                    }
+                    tmp.Assign(*blk);
+                    tmp.ChangeDataType(targetDataType);
 
-                    iElement--;
+                    reference = blk;
+                    blk = &tmp;
                 }
-            }
-            else
-            {
-                parser.Initialize_MethodLocals(md.assembly, md.target);
-            }
-
-            do
-            {
-                parser.Advance(res);
-            } while (iElement--);
-
-            // handle generic parameters
-            if (res.DataType == DATATYPE_VAR)
-            {
-                // type‐level generic parameter in a generic TypeDef: re‐parse the signature
-                CLR_RT_SignatureParser typeParser;
-
-                // for arguments, initialize over the method signature and skip the return slot
-                if (cmd->m_kind == CLR_DBG_Commands::Debugging_Value_GetStack::c_Argument)
-                {
-                    typeParser.Initialize_MethodSignature(&md);
-
-                    // skip the return value entry
-                    iElement++;
-
-                    // if there's an implicit 'this', adjust index
-                    if (typeParser.Flags & PIMAGE_CEE_CS_CALLCONV_HASTHIS)
-                    {
-                        if (iElement == 0)
-                        {
-                            // requested the 'this' argument – invalid for a primitive
-                            return false;
-                        }
-                        iElement--;
-                    }
-                }
-                else
-                {
-                    // for locals or eval‐stack, initialize over the locals signature
-                    typeParser.Initialize_MethodLocals(md.assembly, md.target);
-                }
-
-                // advance to the requested argument/local
-                CLR_RT_SignatureParser::Element elem;
-                do
-                {
-                    typeParser.Advance(elem);
-                } while (iElement-- > 0);
-
-                // now we've landed on a DATATYPE_VAR; walk to the Nth generic‐type parameter
-                typeParser.Advance(elem);
-                for (int i = 0; i < res.GenericParamPosition; i++)
-                {
-                    parser.Advance(elem);
-                }
-
-                // this element.Class is the TypeDef_Index for 'T'
-                targetClass = elem.Class;
-                targetDataType = elem.DataType;
-            }
-            else if (res.DataType == DATATYPE_MVAR)
-            {
-                // Generic parameter in a generic method definition:
-                // the argument is not known here, show the value as it is on the stack
-                targetClass.Clear();
-                targetDataType = blk->DataType();
-            }
-            else
-            {
-                // all the rest get it from parser element
-                targetClass = res.Class;
-                targetDataType = res.DataType;
-            }
-
-            //
-            // Arguments to a methods come from the eval stack and we don't fix up the eval stack for each call.
-            // So some arguments have the wrong datatype, since an eval stack push always promotes to 32 bits.
-            //
-            if (c_CLR_RT_DataTypeLookup[blk->DataType()].m_sizeInBytes == sizeof(CLR_INT32) &&
-                c_CLR_RT_DataTypeLookup[targetDataType].m_sizeInBytes < sizeof(CLR_INT32))
-            {
-                tmp.Assign(*blk);
-                tmp.ChangeDataType(targetDataType);
-
-                reference = blk;
-                blk = &tmp;
-            }
-
-            if (res.DataType == DATATYPE_VAR || res.DataType == DATATYPE_MVAR)
-            {
-                tmp.Assign(*blk);
-                tmp.ChangeDataType(targetDataType);
-
-                reference = blk;
-                blk = &tmp;
-            }
-            else
-            {
-                desc.InitializeFromType(targetClass);
 
                 // Check for enum
                 if (desc.m_handlerCls.target->IsEnum())
@@ -3116,8 +3616,18 @@ bool CLR_DBG_Debugger::Debugging_Value_GetField(WP_Message *msg)
         return false;
     }
 
+    CLR_RT_TypeSpec_Index owner;
+    owner.Clear();
+
     if (blk == nullptr)
     {
+        CLR_RT_TypeDef_Instance declaring{};
+
+        if (!declaring.InitializeFromField(inst) || declaring.target->genericParamCount > 0)
+        {
+            return false;
+        }
+
         blk = CLR_RT_ExecutionEngine::AccessStaticField(cmd->m_fd);
     }
     else
@@ -3144,6 +3654,13 @@ bool CLR_DBG_Debugger::Debugging_Value_GetField(WP_Message *msg)
                 break;
         }
 
+        CLR_RT_TypeDef_Instance declaring{};
+
+        if (declaring.InitializeFromField(inst))
+        {
+            GetClosedOwnerFromObject(blk, declaring, owner);
+        }
+
         switch (blk->DataType())
         {
             case DATATYPE_DATETIME: // Special case.
@@ -3161,7 +3678,7 @@ bool CLR_DBG_Debugger::Debugging_Value_GetField(WP_Message *msg)
 
     if (IsBlockEnumMaybe(blk))
     {
-        if (SUCCEEDED(desc.InitializeFromFieldDefinition(inst)))
+        if (SUCCEEDED(desc.InitializeFromFieldDefinition(inst, NANOCLR_INDEX_IS_VALID(owner) ? &owner : nullptr)))
         {
             if (desc.m_handlerCls.target->IsEnum())
             {
@@ -3174,6 +3691,48 @@ bool CLR_DBG_Debugger::Debugging_Value_GetField(WP_Message *msg)
     return g_CLR_DBG_Debugger->GetValue(msg, blk, reference, pTD);
 
     return true;
+}
+
+bool CLR_DBG_Debugger::Debugging_Value_GetGenericStaticField(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *cmd = (CLR_DBG_Commands::Debugging_Value_GetGenericStaticField *)msg->m_payload;
+    CLR_RT_FieldDef_Instance inst{};
+    CLR_RT_TypeDef_Instance declaring{};
+    CLR_RT_GenericInstance *record = nullptr;
+    CLR_RT_HeapBlock *blk = nullptr;
+    CLR_RT_TypeDescriptor desc{};
+    CLR_RT_TypeDef_Instance *pTD = nullptr;
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Value_GetGenericStaticField, m_nodes);
+
+    if (msg->m_header.m_size < nodesOffset || !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes) ||
+        !g_CLR_DBG_Debugger->CheckFieldDef(cmd->m_fd, inst) || !declaring.InitializeFromField(inst) ||
+        !g_CLR_DBG_Debugger->FindClosedType(cmd->m_nodes, cmd->m_typeNodes, declaring, record))
+    {
+        return false;
+    }
+
+    for (CLR_UINT32 i = 0; record->m_fields != nullptr && i < record->m_count; i++)
+    {
+        if (record->m_fieldDefs[i].data == cmd->m_fd.data)
+        {
+            blk = &record->m_fields[i];
+        }
+    }
+
+    if (blk == nullptr)
+    {
+        return false;
+    }
+
+    if (IsBlockEnumMaybe(blk) && SUCCEEDED(desc.InitializeFromFieldDefinition(inst, &record->m_self)) &&
+        desc.m_handlerCls.target->IsEnum())
+    {
+        pTD = &desc.m_handlerCls;
+    }
+
+    return g_CLR_DBG_Debugger->GetValue(msg, blk, nullptr, pTD);
 }
 
 bool CLR_DBG_Debugger::Debugging_Value_GetArray(WP_Message *msg)
@@ -3264,8 +3823,10 @@ bool CLR_DBG_Debugger::Debugging_Value_SetBlock(WP_Message *msg)
     auto *cmd = (CLR_DBG_Commands::Debugging_Value_SetBlock *)msg->m_payload;
     CLR_RT_HeapBlock *blk = HandleToHeapBlock(cmd->m_heapblock);
 
-    // WP_ReplyToCommand(msg, SetBlockHelper(blk, (NanoCLRDataType)cmd->m_dt, cmd->m_builtinValue), false, nullptr, 0);
-    return g_CLR_DBG_Debugger->GetValue(msg, blk, nullptr, nullptr);
+    bool success =
+        cmd->m_dt < DATATYPE_FIRST_INVALID && SetBlockHelper(blk, (NanoCLRDataType)cmd->m_dt, cmd->m_builtinValue);
+
+    WP_ReplyToCommand(msg, success, false, nullptr, 0);
 
     return true;
 }
@@ -3327,6 +3888,34 @@ bool CLR_DBG_Debugger::Debugging_Value_AllocateObject(WP_Message *msg)
     return g_CLR_DBG_Debugger->GetValue(msg, blk, nullptr, nullptr);
 
     return true;
+}
+
+bool CLR_DBG_Debugger::Debugging_Value_AllocateGenericObject(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    auto *cmd = (CLR_DBG_Commands::Debugging_Value_AllocateGenericObject *)msg->m_payload;
+    const size_t nodesOffset = offsetof(CLR_DBG_Commands::Debugging_Value_AllocateGenericObject, m_nodes);
+
+    if (msg->m_header.m_size < nodesOffset || cmd->m_typeNodes == 0 ||
+        !HasGenericNodes(msg, nodesOffset, cmd->m_typeNodes))
+    {
+        return false;
+    }
+
+    CLR_RT_HeapBlock *ptr = GetScratchPad_Helper(cmd->m_index);
+    CLR_RT_GenericInstance *record = nullptr;
+    CLR_RT_TypeSpec_Instance spec{};
+    CLR_RT_TypeDef_Index td = cmd->m_nodes[0].m_td;
+
+    if (ptr == nullptr || !g_CLR_DBG_Debugger->FindClosedType(cmd->m_nodes, cmd->m_typeNodes, td, record) ||
+        !spec.InitializeFromIndex(record->m_self) ||
+        FAILED(g_CLR_RT_ExecutionEngine.NewObjectFromIndex(*ptr, td, &spec)))
+    {
+        return false;
+    }
+
+    return g_CLR_DBG_Debugger->GetValue(msg, ptr, nullptr, nullptr);
 }
 
 bool CLR_DBG_Debugger::Debugging_Value_AllocateString(WP_Message *msg)
@@ -4035,7 +4624,7 @@ bool CLR_DBG_Debugger::Debugging_Info_SetJMC_Type(const CLR_RT_TypeDef_Index &id
         return false;
 
     td = inst.target;
-    totMethods = td->virtualMethodCount + td->instanceMethodCount + td->staticFieldsCount;
+    totMethods = td->virtualMethodCount + td->instanceMethodCount + td->staticMethodCount;
 
     for (int i = 0; i < totMethods; i++)
     {

@@ -18,10 +18,8 @@ __nfweak __attribute__((noreturn)) void ReceiverThread_entry(uint32_t parameter)
     // loop until thread receives a request to terminate
     while (1)
     {
+        // blocks on the transport
         WP_Message_Process();
-
-        // pass control to the OS
-        tx_thread_sleep(TX_TICKS_PER_MILLISEC(10));
     }
 
     // this function never returns

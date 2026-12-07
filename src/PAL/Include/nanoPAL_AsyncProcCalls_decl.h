@@ -119,8 +119,8 @@ struct HAL_COMPLETION : public HAL_CONTINUATION
     }
 
     void EnqueueTicks(uint64_t eventTimeTicks);
-    void EnqueueDelta64(uint64_t miliSecondsFromNow);
-    void EnqueueDelta(uint32_t miliSecondsFromNow);
+    void EnqueueDelta64(uint64_t uSecFromNow);
+    void EnqueueDelta(uint32_t uSecFromNow);
 
     void Abort();
 
@@ -133,8 +133,6 @@ struct HAL_COMPLETION : public HAL_CONTINUATION
     static void InitializeList();
 
     static void DequeueAndExec();
-
-    static void WaitForInterrupts(uint64_t expireTimeInSysTicks, uint32_t sleepLevel, uint64_t wakeEvents);
 };
 
 //--//

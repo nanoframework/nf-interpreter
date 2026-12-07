@@ -3039,6 +3039,7 @@ HRESULT CLR_RT_TypeDescriptor::InitializeFromClosedSignature(
         elementSpec->Clear();
     }
 
+#if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
     if (declaringType != nullptr && context == nullptr)
     {
         bool noOwner = ownerTypeSpec == nullptr || !NANOCLR_INDEX_IS_VALID(*ownerTypeSpec);
@@ -3069,6 +3070,10 @@ HRESULT CLR_RT_TypeDescriptor::InitializeFromClosedSignature(
             }
         }
     }
+#else
+    (void)declaringType;
+    (void)declaringMethod;
+#endif
 
     NANOCLR_CHECK_HRESULT(parser.AdvanceParameter(res));
 
@@ -9845,11 +9850,14 @@ CLR_UINT16 CLR_RT_TypeSystem::GetGenericOwnerSlot(const CLR_RT_TypeSpec_Index &t
         return 0;
     }
 
+#if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
     if (IsOpenInstance(typeSpec))
     {
         record = GetGenericInstance(typeSpec);
     }
-    else if (!inst.InitializeFromIndex(typeSpec) || inst.levels != 0)
+    else
+#endif
+        if (!inst.InitializeFromIndex(typeSpec) || inst.levels != 0)
     {
         return 0;
     }
@@ -10192,40 +10200,6 @@ CLR_RT_GenericInstance *CLR_RT_TypeSystem::FindOrCreateGenericInstanceByNodes(
     return instance;
 }
 
-#if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
-
-static bool GetArgumentRange(const CLR_RT_GenericInstance &record, int argument, int &first, int &end)
-{
-    int position = 1;
-
-    if (argument >= record.m_nodes[0].ArgCount)
-    {
-        return false;
-    }
-
-    for (int arg = 0; arg <= argument; arg++)
-    {
-        int remaining = 1;
-
-        first = position;
-
-        while (remaining > 0)
-        {
-            if (position >= record.m_nodeCount)
-            {
-                return false;
-            }
-
-            remaining += record.m_nodes[position].ArgCount - 1;
-            position++;
-        }
-    }
-
-    end = position;
-
-    return true;
-}
-
 HRESULT CLR_RT_TypeSystem::GetClosedGenericBase(
     const CLR_RT_TypeDef_Instance &child,
     const CLR_RT_TypeSpec_Index *childContext,
@@ -10259,6 +10233,40 @@ HRESULT CLR_RT_TypeSystem::GetClosedGenericBase(
               : record->m_self;
 
     return S_OK;
+}
+
+#if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
+
+static bool GetArgumentRange(const CLR_RT_GenericInstance &record, int argument, int &first, int &end)
+{
+    int position = 1;
+
+    if (argument >= record.m_nodes[0].ArgCount)
+    {
+        return false;
+    }
+
+    for (int arg = 0; arg <= argument; arg++)
+    {
+        int remaining = 1;
+
+        first = position;
+
+        while (remaining > 0)
+        {
+            if (position >= record.m_nodeCount)
+            {
+                return false;
+            }
+
+            remaining += record.m_nodes[position].ArgCount - 1;
+            position++;
+        }
+    }
+
+    end = position;
+
+    return true;
 }
 
 HRESULT CLR_RT_TypeSystem::GetClosedEnclosingType(
