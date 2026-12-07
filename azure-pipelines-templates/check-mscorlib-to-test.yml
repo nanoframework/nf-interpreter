@@ -69,7 +69,7 @@ steps:
         {
           "No test PR found. Using develop branch" | Write-Host -ForegroundColor White
 
-          git fetch --depth=1 origin develop
+          git fetch origin develop
           if($LASTEXITCODE -ne 0)
           {
             throw "Could not fetch CoreLibrary develop branch."

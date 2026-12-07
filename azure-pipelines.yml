@@ -1709,7 +1709,7 @@ jobs:
       - checkout: self
         fetchDepth: 1
       - checkout: mscorlib
-        fetchDepth: 100
+        fetchDepth: 0
         submodules: true
         persistCredentials: true
 
