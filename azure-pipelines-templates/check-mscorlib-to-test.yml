@@ -5,7 +5,6 @@ steps:
   - task: PowerShell@2
     name: Check_mscorlib_test
     displayName: Check mscorlib to test
-    condition: ne(variables['System.PullRequest.PullRequestId'], '')
     inputs:
       failOnStderr: false
       targetType: "inline"
@@ -13,28 +12,36 @@ steps:
 
         $ErrorActionPreference = 'Stop'
 
-        # compute authorization header in format "AUTHORIZATION: basic 'encoded token'"
-        # 'encoded token' is the Base64 of the string "nfbot:personal-token"
-        $auth = "basic $([System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("nfbot:$(GitHubToken)")))"
+        $references = @()
+        $targetBranch = $env:BUILD_SOURCEBRANCH
 
-        # find PR
-        "Getting PR#$env:System_PullRequest_PullRequestNumber details..." | Write-Host -ForegroundColor White -NoNewline
-        $pr = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:Build_Repository_Name/pulls/$env:System_PullRequest_PullRequestNumber" -Header @{"Authorization"="$auth"} -ContentType "application/json" -Method GET
-
-        # Example: [tested against nanoframework/CoreLibrary#123]
-        $references = [regex]::Matches([string]$pr.body, '\[tested against nanoframework/CoreLibrary#(\d+)\]', 'IgnoreCase')
-        if($references.Count -gt 1)
+        if($env:System_PullRequest_PullRequestNumber)
         {
-          throw "Specify only one CoreLibrary PR reference."
+          $targetBranch = $env:SYSTEM_PULLREQUEST_TARGETBRANCH
+
+          # compute authorization header in format "AUTHORIZATION: basic 'encoded token'"
+          # 'encoded token' is the Base64 of the string "nfbot:personal-token"
+          $auth = "basic $([System.Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("nfbot:$(GitHubToken)")))"
+
+          # find PR
+          "Getting PR#$env:System_PullRequest_PullRequestNumber details..." | Write-Host -ForegroundColor White -NoNewline
+          $pr = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:Build_Repository_Name/pulls/$env:System_PullRequest_PullRequestNumber" -Header @{"Authorization"="$auth"} -ContentType "application/json" -Method GET
+
+          # Example: [tested against nanoframework/CoreLibrary#123]
+          $references = [regex]::Matches([string]$pr.body, '\[tested against nanoframework/CoreLibrary#(\d+)\]', 'IgnoreCase')
+          if($references.Count -gt 1)
+          {
+            throw "Specify only one CoreLibrary PR reference."
+          }
         }
+
+        # move to the build sources directory
+        Set-Location -Path "$env:AGENT_BUILDDIRECTORY/s/CoreLibrary"
 
         if($references.Count -eq 1)
         {
           $testPR = $references[0].Groups[1].Value
           "Test PR found: $testPR" | Write-Host -ForegroundColor White
-
-          # move to the build sources directory
-          Set-Location -Path "$env:AGENT_BUILDDIRECTORY/s/CoreLibrary"
 
           # need to call this first to setup authentication
           gh auth setup-git
@@ -53,6 +60,32 @@ steps:
           
           # gh pr checkout doesn't move submodules: sync them to the PR's pointers (test framework / unit test launcher)
           git submodule update --init --recursive
+          if($LASTEXITCODE -ne 0)
+          {
+            throw "Could not update CoreLibrary submodules."
+          }
+        }
+        elseif(($targetBranch -replace '^refs/heads/', '') -eq 'develop')
+        {
+          "No test PR found. Using develop branch" | Write-Host -ForegroundColor White
+
+          git fetch --depth=1 origin develop
+          if($LASTEXITCODE -ne 0)
+          {
+            throw "Could not fetch CoreLibrary develop branch."
+          }
+
+          git checkout --detach FETCH_HEAD
+          if($LASTEXITCODE -ne 0)
+          {
+            throw "Could not check out CoreLibrary develop branch."
+          }
+
+          git submodule update --init --recursive
+          if($LASTEXITCODE -ne 0)
+          {
+            throw "Could not update CoreLibrary submodules."
+          }
         }
         else
         {
