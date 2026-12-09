@@ -318,7 +318,7 @@ steps:
 
         foreach ($package in $manifest.packages)
         {
-            $query = "name:^$([regex]::Escape($package.name))`$ AND version:^$([regex]::Escape($package.version))`$"
+            $query = "name:^$($package.name)`$ AND version:^$($package.version)`$"
             $listing = cloudsmith list packages $repo -q $query -F json -k $(CLOUDSMITH_KEY)
 
             if ($LASTEXITCODE -ne 0)

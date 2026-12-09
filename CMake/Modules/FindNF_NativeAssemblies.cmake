@@ -557,7 +557,7 @@ if(NOT _manifestBootloaderKind STREQUAL "none")
     string(JSON _manifestBootloader SET "${_manifestBootloader}" "version" "\"${_manifestBootloaderVersion}\"")
 
     if(NF_BOOTLOADER_MIN_VERSION)
-        if(NOT NF_BOOTLOADER_MIN_VERSION MATCHES "^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")
+        if(NOT NF_BOOTLOADER_MIN_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$")
             message(FATAL_ERROR "
 
 NF_BOOTLOADER_MIN_VERSION '${NF_BOOTLOADER_MIN_VERSION}' is invalid. Expected format is major.minor.build.revision.

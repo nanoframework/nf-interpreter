@@ -19,6 +19,7 @@ steps:
         *.uf2
         *.csv
         native_assemblies.json
+        !nanoMcubooter.*
       TargetFolder: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)'
       flattenFolders: true
       ignoreMakeDirErrors: true
@@ -33,16 +34,19 @@ steps:
         $buildDirectory = "${{ parameters.buildDirectory }}"
         $staging = $env:BUILD_ARTIFACTSTAGINGDIRECTORY
 
-        function Copy-BootloaderFiles([string]$name, [string[]]$files)
+        # files are named <file> in the package and <file with nanoMCUboot replaced by $buildPrefix> in the build
+        function Copy-BootloaderFiles([string]$name, [string[]]$files, [string]$buildPrefix)
         {
             $folder = "$staging/$env:TARGETPUBLISHNAME-$name"
             New-Item -ItemType Directory -Force $folder | Out-Null
 
             foreach ($file in $files)
             {
-                if (Test-Path "$buildDirectory/$file")
+                $buildFile = $file -replace "^nanoMCUboot", $buildPrefix
+
+                if (Test-Path "$buildDirectory/$buildFile")
                 {
-                    Copy-Item "$buildDirectory/$file" $folder
+                    Copy-Item "$buildDirectory/$buildFile" "$folder/$file"
                 }
             }
 
@@ -51,12 +55,12 @@ steps:
 
         if (Test-Path "$buildDirectory/nanoBooter.bin")
         {
-            Copy-BootloaderFiles 'nanoBooter' @('nanoBooter.bin', 'nanoBooter.hex', 'nanoBooter.dfu', 'nanoBooter.uf2')
+            Copy-BootloaderFiles 'nanoBooter' @('nanoBooter.bin', 'nanoBooter.hex', 'nanoBooter.dfu', 'nanoBooter.uf2') 'nanoBooter'
         }
 
-        if (Test-Path "$buildDirectory/nanoMCUboot.bin")
+        if (Test-Path "$buildDirectory/nanoMcubooter.bin")
         {
-            Copy-BootloaderFiles 'nanoMCUboot' @('nanoMCUboot.bin', 'nanoMCUboot.hex', 'nanoMCUboot.dfu')
+            Copy-BootloaderFiles 'nanoMCUboot' @('nanoMCUboot.bin', 'nanoMCUboot.hex', 'nanoMCUboot.dfu') 'nanoMcubooter'
         }
       errorActionPreference: "stop"
       failOnStderr: true
