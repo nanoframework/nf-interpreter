@@ -196,3 +196,18 @@ __nfweak bool WP_Serial_IsReady(void)
 {
     return true;
 }
+
+__nfweak void WP_Serial_Flush(void)
+{
+}
+
+void WP_Transport_Flush(void)
+{
+#if WP_SERIAL_ENABLED
+    // the network channel sends synchronously
+    if (s_activeChannel != WP_ActiveChannel_Network)
+    {
+        WP_Serial_Flush();
+    }
+#endif
+}

@@ -61,6 +61,19 @@ extern "C"
     ///
     bool WP_Serial_IsReady(void);
 
+    ///
+    /// @brief Waits (bounded) until what was queued for transmission on the serial channel has left the device.
+    /// The default implementation (weak) does nothing: it's for the channels where the transmit call only queues the
+    /// data (USB CDC, buffered UART).
+    ///
+    void WP_Serial_Flush(void);
+
+    ///
+    /// @brief Waits (bounded) until the messages sent so far are out on the channel in use. To be called before
+    /// resetting the device, so that the reply to the request that caused the reset isn't lost with the transmit queue.
+    ///
+    void WP_Transport_Flush(void);
+
     //////////////////////////////////////////
     // transmission lock (has to be implemented by the platform HAL when the network channel is enabled)
 

@@ -42,3 +42,9 @@ __nfweak void WP_CheckAvailableIncomingData()
 __nfweak void WP_Transport_DropClient(void)
 {
 }
+
+// provided as weak to be replaced by actual implementation by the platform when its transmit only queues the data
+// (the targets with the Wire Protocol channel dispatcher have this one defined there)
+__nfweak void WP_Transport_Flush(void)
+{
+}
