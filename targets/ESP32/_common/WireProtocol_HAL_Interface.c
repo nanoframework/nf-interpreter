@@ -414,6 +414,33 @@ static bool WP_Initialise(COM_HANDLE port)
     return false;
 }
 
+void WP_Serial_Flush(void)
+{
+    if (!WP_Port_Initialised)
+    {
+        return;
+    }
+
+    switch (g_WP_ESP32_SerialTransport)
+    {
+#if defined(WP_USE_UART)
+        case WP_ESP32_SERIAL_TRANSPORT_UART:
+            uart_wait_tx_done(ESP32_WP_UART, pdMS_TO_TICKS(100));
+            break;
+#endif
+
+#if defined(WP_USE_USB_JTAG)
+        case WP_ESP32_SERIAL_TRANSPORT_USB_JTAG:
+            usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(100));
+            break;
+#endif
+
+        default:
+            // TinyUSB flushes after every message
+            break;
+    }
+}
+
 void WP_Serial_ReceiveBytes(uint8_t **ptr, uint32_t *size)
 {
     // TODO: Initialise Port if not already done, Wire Protocol should be calling this directly at startup

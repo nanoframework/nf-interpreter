@@ -54,3 +54,8 @@ void WP_Transport_DropClient(void)
         WireProtocolDropClientCallback();
     }
 }
+
+void WP_Transport_Flush(void)
+{
+    // the host callback transmits synchronously
+}

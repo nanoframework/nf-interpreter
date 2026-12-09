@@ -77,3 +77,11 @@ uint8_t WP_TransmitMessage(WP_Message *message)
 
     return operationResult;
 }
+
+void WP_Transport_Flush(void)
+{
+    if (uart != NULL)
+    {
+        UART2_flushTx(uart);
+    }
+}

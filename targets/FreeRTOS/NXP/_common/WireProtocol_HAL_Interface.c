@@ -109,6 +109,22 @@ uint8_t WP_Serial_TransmitMessage(WP_Message *message)
     return true;
 }
 
+void WP_Serial_Flush(void)
+{
+    if (!WP_Port_Intitialised)
+    {
+        return;
+    }
+
+    const TickType_t start = xTaskGetTickCount();
+
+    while (!(LPUART_GetStatusFlags(lpuart_config.base) & kLPUART_TransmissionCompleteFlag) &&
+           (xTaskGetTickCount() - start) < pdMS_TO_TICKS(100))
+    {
+        vTaskDelay(1);
+    }
+}
+
 #if CONFIG_NF_WP_CHANNEL_NETWORK && !defined(I_AM_NANOBOOTER)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

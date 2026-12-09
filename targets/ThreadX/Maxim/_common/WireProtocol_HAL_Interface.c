@@ -170,3 +170,8 @@ abort_tx:
     // done here
     return false;
 }
+
+void WP_Transport_Flush(void)
+{
+    tx_thread_sleep((TX_TIMER_TICKS_PER_SECOND / 100) > 0 ? (TX_TIMER_TICKS_PER_SECOND / 100) : 1);
+}
