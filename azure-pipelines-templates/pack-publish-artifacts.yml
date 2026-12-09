@@ -22,3 +22,41 @@ steps:
       TargetFolder: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)'
       flattenFolders: true
       ignoreMakeDirErrors: true
+
+  # per image versions: the bootloaders are published as their own packages, with their own files
+  - task: PowerShell@2
+    condition: and(succeeded(), ne(variables['NANOCLR_PACKAGE_VERSION'], ''))
+    displayName: Collecting bootloader artifacts
+    inputs:
+      targetType: "inline"
+      script: |
+        $buildDirectory = "${{ parameters.buildDirectory }}"
+        $staging = $env:BUILD_ARTIFACTSTAGINGDIRECTORY
+
+        function Copy-BootloaderFiles([string]$name, [string[]]$files)
+        {
+            $folder = "$staging/$env:TARGETPUBLISHNAME-$name"
+            New-Item -ItemType Directory -Force $folder | Out-Null
+
+            foreach ($file in $files)
+            {
+                if (Test-Path "$buildDirectory/$file")
+                {
+                    Copy-Item "$buildDirectory/$file" $folder
+                }
+            }
+
+            Write-Host "$folder`: $((Get-ChildItem $folder | ForEach-Object Name) -join ', ')"
+        }
+
+        if (Test-Path "$buildDirectory/nanoBooter.bin")
+        {
+            Copy-BootloaderFiles 'nanoBooter' @('nanoBooter.bin', 'nanoBooter.hex', 'nanoBooter.dfu', 'nanoBooter.uf2')
+        }
+
+        if (Test-Path "$buildDirectory/nanoMCUboot.bin")
+        {
+            Copy-BootloaderFiles 'nanoMCUboot' @('nanoMCUboot.bin', 'nanoMCUboot.hex', 'nanoMCUboot.dfu')
+        }
+      errorActionPreference: "stop"
+      failOnStderr: true

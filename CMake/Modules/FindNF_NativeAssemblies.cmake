@@ -537,6 +537,40 @@ string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "schemaVe
 string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "target" "\"${_manifestTarget}\"")
 string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "nanoCLRVersion" "\"${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}.${NANOCLR_VERSION_REVISION}\"")
 
+set(NF_BOOTLOADER_MIN_VERSION "" CACHE STRING "Oldest bootloader (nanoBooter or nanoMCUboot) this nanoCLR works with, as major.minor.build.revision. Empty means no known lower bound.")
+
+set(_manifestBootloader "{}")
+
+if(NF_FEATURE_HAS_MCUBOOT)
+    set(_manifestBootloaderKind "nanoMCUboot")
+    set(_manifestBootloaderVersion "${NANOMCUBOOT_VERSION_MAJOR}.${NANOMCUBOOT_VERSION_MINOR}.${NANOMCUBOOT_VERSION_BUILD}.${NANOMCUBOOT_VERSION_REVISION}")
+elseif(NF_TARGET_HAS_NANOBOOTER)
+    set(_manifestBootloaderKind "nanoBooter")
+    set(_manifestBootloaderVersion "${NANOBOOTER_VERSION_MAJOR}.${NANOBOOTER_VERSION_MINOR}.${NANOBOOTER_VERSION_BUILD}.${NANOBOOTER_VERSION_REVISION}")
+else()
+    set(_manifestBootloaderKind "none")
+endif()
+
+string(JSON _manifestBootloader SET "${_manifestBootloader}" "kind" "\"${_manifestBootloaderKind}\"")
+
+if(NOT _manifestBootloaderKind STREQUAL "none")
+    string(JSON _manifestBootloader SET "${_manifestBootloader}" "version" "\"${_manifestBootloaderVersion}\"")
+
+    if(NF_BOOTLOADER_MIN_VERSION)
+        if(NOT NF_BOOTLOADER_MIN_VERSION MATCHES "^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$")
+            message(FATAL_ERROR "
+
+NF_BOOTLOADER_MIN_VERSION '${NF_BOOTLOADER_MIN_VERSION}' is invalid. Expected format is major.minor.build.revision.
+
+")
+        endif()
+
+        string(JSON _manifestBootloader SET "${_manifestBootloader}" "minVersion" "\"${NF_BOOTLOADER_MIN_VERSION}\"")
+    endif()
+endif()
+
+string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "bootloader" "${_manifestBootloader}")
+
 set(_manifestAssemblies "[]")
 set(_manifestIndex 0)
 

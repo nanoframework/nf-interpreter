@@ -16,7 +16,7 @@ Each firmware image has its own version, per platform, computed by [Nerdbank.Git
 
 | Version | What it versions | Where |
 |---|---|---|
-| `firmware/<platform>` | the firmware package (all the images together), used for the package name and version published to Cloudsmith | `versions/firmware/<platform>/version.json` |
+| `firmware/<platform>` | the build version (`BUILD_VERSION`) passed to CMake. Not used for packages anymore | `versions/firmware/<platform>/version.json` |
 | `nanoCLR/<platform>` | the nanoCLR image, reported as the CLR version | `versions/nanoCLR/<platform>/version.json` |
 | `nanoBooter/<platform>` | the nanoBooter image, reported as the booter version (platforms with a nanoBooter only) | `versions/nanoBooter/<platform>/version.json` |
 | `nanoMCUboot/<platform>` | the nanoMCUboot bootloader, reported by the SMP device info command (platforms with MCUboot only) | `versions/nanoMCUboot/<platform>/version.json` |
@@ -27,8 +27,25 @@ Versions have the format `major.minor.patch.height`:
 
 - `major.minor.patch` is set by hand in the parent file, e.g. `versions/nanoCLR/version.json`, and applies to all the platforms of that image. It always has 3 numbers: that's what makes nbgv put the height in the 4th field.
 - `height` is the number of commits since `major.minor.patch` was last changed that touched a path matched by the leaf's `pathFilters`. A commit that touches only ESP32 code doesn't change any ChibiOS version; a booter-only change doesn't change the nanoCLR version.
-- Firmware packages keep the formats used before per-image versioning: `major.minor.patch.height` for stable and `major.minor.patch-preview.height` for preview.
+- Packages are versioned by their image (see [Packages](#packages)), in the formats used before per-image versioning: `major.minor.patch.height` for stable and `major.minor.patch-preview.height` for preview.
 - The versions started at `2.0.1`, so they sort above every `2.0.0.<build counter>` published before.
+- nanoCLR and nanoBooter moved to `2.0.2` when packages switched to image versions. The old combined packages used the firmware version (e.g. `2.0.1-preview.85`), which is higher than any `2.0.1.x`; `2.0.2-preview.N` sorts above it. nanoMCUboot stays at `1.0.0`: its package name is new.
+
+### Packages
+
+Published to Cloudsmith (`net-nanoframework`), each one with the version of the image it holds, the same one the device reports:
+
+| Package | Version | Files |
+|---|---|---|
+| `<Target>` | nanoCLR (`TargetInfo.ClrVersion`; for MCUboot also the signed image header) | nanoCLR, `native_assemblies.json`, and on targets with nanoBooter also nanoBooter and the combined DFU/BIN/UF2. ESP32 and TI SimpleLink: as before |
+| `<Target>-nanoBooter` | nanoBooter (`TargetInfo.BooterVersion`), targets with nanoBooter | `nanoBooter.bin/.hex` (+ `.dfu`/`.uf2` if built) |
+| `<Target>-nanoMCUboot` | nanoMCUboot, targets with MCUboot | `nanoMCUboot.bin/.hex/.dfu` |
+
+- A package is uploaded only when that name and version isn't in the repo yet, and never with `--republish`. A bootloader-only commit uploads only the bootloader package; the combined files inside `<Target>` then hold an older booter than the latest booter package. `bootloader.version` in `native_assemblies.json` says which one.
+- `native_assemblies.json` has a `bootloader` object: `kind` (`nanoBooter`, `nanoMCUboot` or `none`), `version` (the booter built in the same run) and `minVersion` (oldest booter this nanoCLR works with, omitted when there's no known bound). Set `minVersion` with the CMake cache variable `NF_BOOTLOADER_MIN_VERSION`, only when a nanoCLR change needs a bootloader change.
+- Stable (`main`) goes to `nanoframework-images`; `develop*`, `release*` and `ForceUpload` go to `nanoframework-images-dev` as `major.minor.patch-preview.height`. PR builds aren't published: images and the zips staged as pipeline artifacts use `0.0.<PR>.<height>`.
+- Community targets keep the single legacy package.
+- To keep a stable version from equalling a preview one, bump the patch of each image in `versions/<image>/version.json` on the release branch.
 
 The leaves inherit the nbgv settings from the root `version.json`, which is still used for the WIN32, POSIX and netcore builds and for the release process.
 
@@ -48,8 +65,8 @@ The release process (`nbgv prepare-release`, run by the `StartReleaseCandidate` 
 
 - The heights keep increasing on their own, so every release gets new image versions whenever their sources changed.
 - To start a new version for an image (e.g. nanoCLR `2.0.1` → `2.1.0`), edit the `version` in the parent file (`versions/firmware/version.json`, `versions/nanoCLR/version.json`, `versions/nanoBooter/version.json` or `versions/nanoMCUboot/version.json`) by hand, in its own commit. The height of that image restarts from 0 on all platforms.
-- The firmware package version is the one nanoff and Cloudsmith see. When bumping an image version, consider bumping `versions/firmware/version.json` too, so the package version reflects the change. It isn't required: the firmware height keeps increasing anyway.
-- When bumping `versions/firmware/version.json`, bump the root `version.json` to the same version in the same commit.
+- The package versions nanoff and Cloudsmith see are the image versions, so bumping an image version bumps its package.
+- `versions/firmware/version.json` only feeds `BUILD_VERSION`. When bumping it, bump the root `version.json` to the same version in the same commit.
 - Never lower a version: nanoff would see the new firmware as older than what's on the devices.
 
 Versions are reproducible locally:
@@ -65,7 +82,9 @@ nbgv get-version -p versions/nanoBooter/ChibiOS -v SimpleVersion
 - On MCUboot targets:
   - `NANOMCUBOOT_VERSION` (also defaulting to `BUILD_VERSION`) is built into nanoMCUboot as `NF_NANOMCUBOOT_BUILD_VERSION`.
   - The nanoCLR image is signed with the **nanoCLR** version, as `major.minor.patch+height`: that's the image MCUboot validates and swaps. MCUboot compares the `+height` part because `MCUBOOT_VERSION_CMP_USE_BUILD_NUMBER` is set in `mcuboot_config.h`.
-- In Azure Pipelines, `azure-pipelines-templates/nb-gitversioning.yml` computes the versions when the job passes `versionLeaf`. Jobs without it (community targets, WIN32, POSIX) use the legacy root version plus build counter.
+- In Azure Pipelines, `azure-pipelines-templates/nb-gitversioning.yml` computes the versions when the job passes `versionLeaf`, and sets `NANOCLR_PACKAGE_VERSION` and `NANOCLR_PREVIEW_PACKAGE_VERSION`, with the same pair for `NANOBOOTER_` and `NANOMCUBOOT_` when the platform has that leaf. Jobs without it (community targets, WIN32, POSIX) use the legacy root version plus build counter.
+- The run's build number is set once in `Build_Pre_Checks` (`set-build-number.yml`); each job adds a build tag with its image versions.
+- A platform leaf exists for an image even if some boards of the platform don't build it (e.g. an MCUboot board has no nanoBooter), so `pack-publish-artifacts.yml` creates a bootloader package only when the build produced `nanoBooter.bin` or `nanoMCUboot.bin`.
 
 ## Path filters
 

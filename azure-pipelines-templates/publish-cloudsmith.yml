@@ -3,12 +3,20 @@
 
 # To publish builds of targets in branches other than develop
 # set 'ForceUpload' variable to true on target matrix
+#
+# Jobs with per image versions (NANOCLR_PACKAGE_VERSION is set by nb-gitversioning.yml) publish up to 3 packages:
+#   <Target>               nanoCLR, versioned by the nanoCLR image
+#   <Target>-nanoBooter    versioned by the nanoBooter image, when the target has it
+#   <Target>-nanoMCUboot   versioned by the nanoMCUboot image, when the target has it
+# A package is uploaded only if that name and version isn't in the repo yet.
+# Jobs without per image versions (community targets) use the single package steps.
 
 steps:
   - task: ArchiveFiles@2
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         or(
           eq(variables['ForceUpload'], true),
           ne(variables['System.PullRequest.PullRequestId'], ''),
@@ -28,6 +36,7 @@ steps:
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         or(
           eq(variables['ForceUpload'], true),
           ne(variables['System.PullRequest.PullRequestId'], ''),
@@ -48,6 +57,7 @@ steps:
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         eq(variables['System.PullRequest.PullRequestId'], ''),
         or(
           eq(variables['ForceUpload'], true),
@@ -66,6 +76,7 @@ steps:
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         eq(variables['System.PullRequest.PullRequestId'], ''),
         or(
           eq(variables['ForceUpload'], true),
@@ -82,7 +93,7 @@ steps:
       ignoreMakeDirErrors: true
 
   - task: PublishPipelineArtifact@1
-    condition: succeeded()
+    condition: and(succeeded(), eq(variables['NANOCLR_PACKAGE_VERSION'], ''))
     displayName: Publish deployables artifacts
     inputs:
       targetPath: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)'
@@ -94,6 +105,7 @@ steps:
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         or(
           eq(variables['ForceUpload'], true),
           eq(variables['System.PullRequest.PullRequestId'], '')
@@ -159,6 +171,7 @@ steps:
     condition: >-
       and(
         succeeded(),
+        eq(variables['NANOCLR_PACKAGE_VERSION'], ''),
         or(
           eq(variables['ForceUpload'], true),
           and(
@@ -182,5 +195,151 @@ steps:
 
         cloudsmith push raw net-nanoframework/$env:CLOUDSMITH_REPO $env:AGENT_TEMPDIRECTORY/$env:PUBLISHING_PACKAGE_NAME.zip --name $env:TARGETPUBLISHNAME --version $env:PACKAGE_VERSION --tags $(TargetPlatform),$(TargetSeries) --republish -k $(CLOUDSMITH_KEY)
 
+      errorActionPreference: "stop"
+      failOnStderr: false
+
+  - task: PowerShell@2
+    condition: and(succeeded(), ne(variables['NANOCLR_PACKAGE_VERSION'], ''))
+    displayName: Zip packages
+    inputs:
+      targetType: "inline"
+      script: |
+        $target = $env:TARGETPUBLISHNAME
+        $staging = $env:BUILD_ARTIFACTSTAGINGDIRECTORY
+        $branch = $env:BUILD_SOURCEBRANCHNAME
+
+        $preview = ($env:FORCEUPLOAD -eq "true") -or ($branch -match "develop") -or ($branch -match "^release")
+        $isPullRequest = -not [string]::IsNullOrEmpty($env:SYSTEM_PULLREQUEST_PULLREQUESTID)
+
+        # PR builds have the same version in both formats and are never uploaded
+        if ($preview -and -not $isPullRequest)
+        {
+            $cloudsmithRepo = "nanoframework-images-dev"
+            $versionSuffix = "PREVIEW_PACKAGE_VERSION"
+        }
+        else
+        {
+            $cloudsmithRepo = "nanoframework-images"
+            $versionSuffix = "PACKAGE_VERSION"
+        }
+
+        $packages = @()
+        $baseTags = "$env:TARGETPLATFORM,$env:TARGETSERIES"
+
+        function Compress-Package([string]$name, [string]$image, [string]$tags)
+        {
+            $folder = "$staging/$name"
+
+            if (-not (Test-Path $folder))
+            {
+                return
+            }
+
+            $version = [Environment]::GetEnvironmentVariable("${image}_$versionSuffix")
+
+            if ([string]::IsNullOrEmpty($version))
+            {
+                throw "$folder exists but there's no ${image}_$versionSuffix"
+            }
+
+            $zipName = "$name-$version.zip"
+            $zipTemp = Join-Path $env:AGENT_TEMPDIRECTORY $zipName
+
+            Remove-Item $zipTemp -ErrorAction SilentlyContinue
+            Compress-Archive -Path "$folder/*" -DestinationPath $zipTemp
+            Copy-Item $zipTemp "$folder/$zipName"
+
+            Write-Host "$name $version"
+
+            if ($image -ne 'NANOCLR')
+            {
+                Write-Host "$("##vso[task.setvariable variable=PUBLISH_${image}_PACKAGE]")true"
+            }
+
+            $script:packages += [pscustomobject]@{ name = $name; version = $version; zip = "$folder/$zipName"; tags = $tags }
+        }
+
+        Compress-Package $target 'NANOCLR' $baseTags
+        Compress-Package "$target-nanoBooter" 'NANOBOOTER' "$baseTags,nanobooter"
+        Compress-Package "$target-nanoMCUboot" 'NANOMCUBOOT' "$baseTags,nanomcuboot"
+
+        @{ repo = $cloudsmithRepo; packages = $packages } | ConvertTo-Json -Depth 4 | Set-Content "$env:AGENT_TEMPDIRECTORY/packages.json"
+
+        Write-Host "Cloudsmith repo: $cloudsmithRepo"
+      errorActionPreference: "stop"
+      failOnStderr: false
+
+  - task: PublishPipelineArtifact@1
+    condition: and(succeeded(), ne(variables['NANOCLR_PACKAGE_VERSION'], ''))
+    displayName: Publish deployables artifacts
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)'
+      artifactName: $(TargetPublishName)
+      artifactType: pipeline
+
+  - task: PublishPipelineArtifact@1
+    condition: and(succeeded(), eq(variables['PUBLISH_NANOBOOTER_PACKAGE'], 'true'))
+    displayName: Publish nanoBooter artifacts
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)-nanoBooter'
+      artifactName: $(TargetPublishName)-nanoBooter
+      artifactType: pipeline
+
+  - task: PublishPipelineArtifact@1
+    condition: and(succeeded(), eq(variables['PUBLISH_NANOMCUBOOT_PACKAGE'], 'true'))
+    displayName: Publish nanoMCUboot artifacts
+    inputs:
+      targetPath: '$(Build.ArtifactStagingDirectory)/$(TargetPublishName)-nanoMCUboot'
+      artifactName: $(TargetPublishName)-nanoMCUboot
+      artifactType: pipeline
+
+  - task: PowerShell@2
+    condition: >-
+      and(
+        succeeded(),
+        ne(variables['NANOCLR_PACKAGE_VERSION'], ''),
+        eq(variables['System.PullRequest.PullRequestId'], ''),
+        or(
+          eq(variables['ForceUpload'], true),
+          eq(variables['Build.SourceBranchName'], 'main'),
+          eq(variables['Build.SourceBranchName'], 'develop'),
+          startsWith(variables['Build.SourceBranchName'], 'release')
+        )
+      )
+    displayName: Upload packages to Cloudsmith
+    inputs:
+      targetType: "inline"
+      script: |
+        $manifest = Get-Content "$env:AGENT_TEMPDIRECTORY/packages.json" -Raw | ConvertFrom-Json
+        $repo = "net-nanoframework/$($manifest.repo)"
+
+        # install Cloudsmith CLI
+        python -m pip install --upgrade cloudsmith-cli --quiet
+
+        foreach ($package in $manifest.packages)
+        {
+            $query = "name:^$([regex]::Escape($package.name))`$ AND version:^$([regex]::Escape($package.version))`$"
+            $listing = cloudsmith list packages $repo -q $query -F json -k $(CLOUDSMITH_KEY)
+
+            if ($LASTEXITCODE -ne 0)
+            {
+                throw "Failed to list $($package.name) in $repo"
+            }
+
+            if (@(($listing | ConvertFrom-Json).data).Count -gt 0)
+            {
+                Write-Host "$($package.name) $($package.version) is already in $repo, skipping"
+                continue
+            }
+
+            Write-Host "Uploading $($package.name) v$($package.version) to $repo"
+
+            cloudsmith push raw $repo $package.zip --name $package.name --version $package.version --tags $package.tags -k $(CLOUDSMITH_KEY)
+
+            if ($LASTEXITCODE -ne 0)
+            {
+                throw "Failed to upload $($package.name) $($package.version)"
+            }
+        }
       errorActionPreference: "stop"
       failOnStderr: false
