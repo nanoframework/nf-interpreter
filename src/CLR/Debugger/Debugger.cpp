@@ -5030,7 +5030,7 @@ bool CLR_DBG_Debugger::Monitor_ImageErase(WP_Message *msg)
         UpdateSessionResult status = Ifu_EraseSecondary((uint8_t)cmd->ImageIndex);
 
         cmdReply.ErrorCode = (status == UpdateSessionResult_FlashError) ? (uint32_t)Monitor_Image_Error_Erase
-                                                                       : Ifu_StatusToWireError(status);
+                                                                        : Ifu_StatusToWireError(status);
     }
     else if (cmd->ImageIndex != NF_MCUBOOT_IMAGE_DEPLOY)
     {
