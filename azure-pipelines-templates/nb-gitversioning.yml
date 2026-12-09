@@ -72,12 +72,6 @@ steps:
           Write-Host "*** BUILD NUMBER IS: $newBuildNumber ***"
 
   - ${{ else }}:
-    # NBGV_* variables are set from the firmware package version
-    - script: nbgv cloud -p versions/firmware/${{ parameters.versionLeaf }} -a -c -v $(Build.BuildNumber)
-      displayName: Set firmware version variables
-      condition: succeeded()
-      workingDirectory: ${{ parameters.repoDirectory }}
-
     - task: PowerShell@2
       displayName: Set image versions
       condition: succeeded()
@@ -108,7 +102,7 @@ steps:
               return $nbgv
           }
 
-          # major.minor.patch.height
+          # major.minor.patch.height (stable package version and image version)
           # or a temporary version for PR builds that can't be confused with a real one: 0.0.<PR>.<height>
           function Format-ImageVersion($nbgv)
           {
@@ -118,6 +112,22 @@ steps:
               }
 
               return $nbgv.Version
+          }
+
+          # major.minor.patch-preview.height, same as the stable one for PR builds
+          function Format-PreviewVersion($nbgv)
+          {
+              if (-not [string]::IsNullOrEmpty($prNumber))
+              {
+                  return Format-ImageVersion $nbgv
+              }
+
+              return "$($nbgv.SimpleVersion)-preview.$($nbgv.VersionHeight)"
+          }
+
+          function Set-PipelineVariable([string]$name, [string]$value)
+          {
+              Write-Host "$("##vso[task.setvariable variable=$name]")$value"
           }
 
           $firmware = Get-ImageVersion 'firmware'
@@ -137,17 +147,35 @@ steps:
           $booterVersion = if ($null -eq $booter) { $clrVersion } else { Format-ImageVersion $booter }
           $mcubootVersion = if ($null -eq $mcuboot) { $clrVersion } else { Format-ImageVersion $mcuboot }
 
-          Write-Host "$("##vso[task.setvariable variable=FIRMWARE_VERSION]")$firmwareVersion"
-          Write-Host "$("##vso[task.setvariable variable=NANOCLR_VERSION]")$clrVersion"
-          Write-Host "$("##vso[task.setvariable variable=NANOBOOTER_VERSION]")$booterVersion"
-          Write-Host "$("##vso[task.setvariable variable=NANOMCUBOOT_VERSION]")$mcubootVersion"
+          Set-PipelineVariable 'FIRMWARE_VERSION' $firmwareVersion
+          Set-PipelineVariable 'NANOCLR_VERSION' $clrVersion
+          Set-PipelineVariable 'NANOBOOTER_VERSION' $booterVersion
+          Set-PipelineVariable 'NANOMCUBOOT_VERSION' $mcubootVersion
 
-          Write-Host "$("##vso[task.setvariable variable=FIRMWARE_PACKAGE_VERSION]")$($firmware.SimpleVersion).$($firmware.VersionHeight)"
-          Write-Host "$("##vso[task.setvariable variable=FIRMWARE_PREVIEW_PACKAGE_VERSION]")$($firmware.SimpleVersion)-preview.$($firmware.VersionHeight)"
+          Set-PipelineVariable 'NANOCLR_PACKAGE_VERSION' $clrVersion
+          Set-PipelineVariable 'NANOCLR_PREVIEW_PACKAGE_VERSION' (Format-PreviewVersion $clr)
 
-          Write-Host "$("##vso[task.setvariable variable=NBGV_NuGetPackageVersion]")$firmwareVersion"
+          # only the images that exist for the platform, so a package is never built for an image that isn't there
+          if ($null -ne $booter)
+          {
+              Set-PipelineVariable 'NANOBOOTER_PACKAGE_VERSION' $booterVersion
+              Set-PipelineVariable 'NANOBOOTER_PREVIEW_PACKAGE_VERSION' (Format-PreviewVersion $booter)
+          }
 
-          Write-Host "$("##vso[build.updatebuildnumber]")$firmwareVersion"
+          if ($null -ne $mcuboot)
+          {
+              Set-PipelineVariable 'NANOMCUBOOT_PACKAGE_VERSION' $mcubootVersion
+              Set-PipelineVariable 'NANOMCUBOOT_PREVIEW_PACKAGE_VERSION' (Format-PreviewVersion $mcuboot)
+          }
+
+          Set-PipelineVariable 'NBGV_NuGetPackageVersion' $clrVersion
+
+          $tag = "$env:TARGETPUBLISHNAME clr $clrVersion"
+
+          if ($null -ne $booter) { $tag += " booter $booterVersion" }
+          if ($null -ne $mcuboot) { $tag += " mcuboot $mcubootVersion" }
+
+          Write-Host "$("##vso[build.addbuildtag]")$tag"
 
           Write-Host "*** FIRMWARE VERSION IS: $firmwareVersion ***"
           Write-Host "*** nanoCLR VERSION IS: $clrVersion ***"

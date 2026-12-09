@@ -86,6 +86,30 @@ uint8_t WP_Serial_TransmitMessage(WP_Message *message)
     return operationResult;
 }
 
+void WP_Serial_Flush(void)
+{
+#if (HAL_USE_SERIAL_USB == TRUE)
+    const sysinterval_t timeout = TIME_MS2I(100);
+    const systime_t start = chVTGetSystemTime();
+
+    obqFlush(&SERIAL_DRIVER.obqueue);
+
+    while (!obqIsEmptyI(&SERIAL_DRIVER.obqueue) && chVTTimeElapsedSinceX(start) < timeout)
+    {
+        chThdSleepMilliseconds(1);
+    }
+#elif (HAL_USE_SERIAL == TRUE)
+    const sysinterval_t timeout = TIME_MS2I(100);
+    const systime_t start = chVTGetSystemTime();
+
+    while (!oqIsEmptyI(&SERIAL_DRIVER.oqueue) && chVTTimeElapsedSinceX(start) < timeout)
+    {
+        chThdSleepMilliseconds(1);
+    }
+#endif
+    chThdSleepMilliseconds(10);
+}
+
 #if CONFIG_NF_WP_CHANNEL_NETWORK && !defined(I_AM_NANOBOOTER)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

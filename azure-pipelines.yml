@@ -70,6 +70,8 @@ jobs:
       - checkout: self
         fetchDepth: 1
 
+      - template: azure-pipelines-templates/set-build-number.yml
+
       # get commit message
       - powershell: |
           git config --global user.email "nfbot"

@@ -317,16 +317,17 @@ static bool WP_InitialiseUart(COM_HANDLE port)
     // uninstall driver for console
     // ESP_ERROR_CHECK(uart_driver_delete(ESP32_WP_UART));
 
-    uart_config_t uart_config = {// baudrate
-                                 .baud_rate = CONFIG_TARGET_SERIAL_BAUDRATE,
-                                 // baudrate
-                                 .data_bits = UART_DATA_8_BITS,
-                                 // parity mode
-                                 .parity = UART_PARITY_DISABLE,
-                                 // stop bit mode
-                                 .stop_bits = UART_STOP_BITS_1,
-                                 // hardware flow control(cts/rts)
-                                 .flow_ctrl = UART_HW_FLOWCTRL_DISABLE};
+    uart_config_t uart_config = {
+        // baudrate
+        .baud_rate = CONFIG_TARGET_SERIAL_BAUDRATE,
+        // baudrate
+        .data_bits = UART_DATA_8_BITS,
+        // parity mode
+        .parity = UART_PARITY_DISABLE,
+        // stop bit mode
+        .stop_bits = UART_STOP_BITS_1,
+        // hardware flow control(cts/rts)
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE};
 
     ESP_ERROR_CHECK(uart_param_config(ESP32_WP_UART, &uart_config));
 
@@ -412,6 +413,33 @@ static bool WP_Initialise(COM_HANDLE port)
     g_WP_ESP32_SerialTransport = WP_ESP32_SERIAL_TRANSPORT_NONE;
 
     return false;
+}
+
+void WP_Serial_Flush(void)
+{
+    if (!WP_Port_Initialised)
+    {
+        return;
+    }
+
+    switch (g_WP_ESP32_SerialTransport)
+    {
+#if defined(WP_USE_UART)
+        case WP_ESP32_SERIAL_TRANSPORT_UART:
+            uart_wait_tx_done(ESP32_WP_UART, pdMS_TO_TICKS(100));
+            break;
+#endif
+
+#if defined(WP_USE_USB_JTAG)
+        case WP_ESP32_SERIAL_TRANSPORT_USB_JTAG:
+            usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(100));
+            break;
+#endif
+
+        default:
+            // TinyUSB flushes after every message
+            break;
+    }
 }
 
 void WP_Serial_ReceiveBytes(uint8_t **ptr, uint32_t *size)

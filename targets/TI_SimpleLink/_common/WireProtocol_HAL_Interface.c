@@ -5,7 +5,15 @@
 
 // #include <FreeRTOS.h>
 #include <ti/drivers/UART2.h>
+#if defined(DeviceFamily_CC13X2)
+#include <ti/drivers/uart2/UART2CC26X2.h>
+#include <ti/devices/cc13x2_cc26x2/driverlib/uart.h>
+#elif defined(DeviceFamily_CC3220)
+#include <ti/drivers/uart2/UART2CC32XX.h>
+#include <ti/devices/cc32xx/driverlib/uart.h>
+#endif
 #include <ti/sysbios/knl/Clock.h>
+#include <ti/sysbios/knl/Task.h>
 #include <Board.h>
 #include <nanoHAL_v2.h>
 #include <WireProtocol.h>
@@ -76,4 +84,24 @@ uint8_t WP_TransmitMessage(WP_Message *message)
     }
 
     return operationResult;
+}
+
+void WP_Transport_Flush(void)
+{
+    if (uart == NULL)
+    {
+        return;
+    }
+
+#if defined(DeviceFamily_CC13X2)
+    const uint32_t uartBase = ((const UART2CC26X2_HWAttrs *)uart->hwAttrs)->baseAddr;
+#elif defined(DeviceFamily_CC3220)
+    const uint32_t uartBase = ((const UART2CC32XX_HWAttrs *)uart->hwAttrs)->baseAddr;
+#endif
+
+    // the write returns when the data is copied to the TX buffer, wait for the UART to finish sending it
+    for (uint32_t i = 0; i < 100 && UARTBusy(uartBase); i++)
+    {
+        Task_sleep(1);
+    }
 }
