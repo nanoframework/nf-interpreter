@@ -445,9 +445,11 @@ function(nf_generate_build_output_files target)
 
 endfunction()
 
-# MCUboot targets: signs the nanoCLR binary with imgtool, so MCUboot can validate it, and regenerates the HEX from
-# the signed binary. Must be called after nf_generate_build_output_files() for nanoCLR, from the target CMakeLists.txt
-# (the flash layout header is read from the target MCUboot folder).
+# MCUboot targets: signs the nanoCLR binary with imgtool, so MCUboot can validate it, into nanoCLR.signed.bin and
+# regenerates the HEX from it as nanoCLR.signed.hex. The unsigned nanoCLR.bin and nanoCLR.hex are removed, so every
+# nanoCLR file of the build is signed and says so.
+# Must be called after nf_generate_build_output_files() for nanoCLR, from the target CMakeLists.txt (the flash layout
+# header is read from the target MCUboot folder).
 function(nf_sign_nanoclr_image)
 
     if(NOT DEFINED NF_MCUBOOT_SLOT_SIZE OR "${NF_MCUBOOT_SLOT_SIZE}" STREQUAL "")
@@ -465,13 +467,14 @@ function(nf_sign_nanoclr_image)
 
     set(NANOCLR_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.bin)
     set(NANOCLR_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.hex)
-    set(NANOCLR_SIGNED_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}-signed.bin)
+    set(NANOCLR_SIGNED_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.bin)
+    set(NANOCLR_SIGNED_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.hex)
 
     # nanoCLR version in imgtool format maj.min.rev+build
     set(NF_NANOCLR_SIGNED_IMAGE_VERSION
         "${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}+${NANOCLR_VERSION_REVISION}")
 
-    # Sign the binary into a temp file then replace the original
+    # Sign the binary into the .signed.bin file then remove the unsigned one
     add_custom_command(TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
         COMMAND ${IMGTOOL} sign
             --key "${NF_MCUBOOT_SIGNING_KEY}"
@@ -482,7 +485,7 @@ function(nf_sign_nanoclr_image)
             --slot-size "${NF_MCUBOOT_SLOT_SIZE}"
             "${NANOCLR_BIN_FILE}"
             "${NANOCLR_SIGNED_BIN_FILE}"
-        COMMAND ${CMAKE_COMMAND} -E rename "${NANOCLR_SIGNED_BIN_FILE}" "${NANOCLR_BIN_FILE}"
+        COMMAND ${CMAKE_COMMAND} -E remove -f "${NANOCLR_BIN_FILE}"
 
         COMMENT "Sign nanoCLR binary with imgtool (MCUboot)")
 
@@ -492,7 +495,8 @@ function(nf_sign_nanoclr_image)
 
     add_custom_command(TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
         COMMAND ${CMAKE_OBJCOPY} -I binary -O ihex --change-addresses ${NF_MCUBOOT_IMG0_PRI_SLOT_OFFSET}
-            "${NANOCLR_BIN_FILE}" "${NANOCLR_HEX_FILE}"
+            "${NANOCLR_SIGNED_BIN_FILE}" "${NANOCLR_SIGNED_HEX_FILE}"
+        COMMAND ${CMAKE_COMMAND} -E remove -f "${NANOCLR_HEX_FILE}"
 
         COMMENT "Regenerate nanoCLR HEX from the signed binary (MCUboot)")
 
@@ -858,6 +862,8 @@ endmacro()
 # to make sure that the build file it's up to date
 macro(nf_clear_common_output_files_nanoclr)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.bin)
+    list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.bin)
+    list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.hex)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.elf)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.hex)
 
