@@ -118,6 +118,16 @@
         "from-nanoCLR-for-nanoBooter-ThreadX-SiliconLabs": [
             "/targets/ThreadX/SiliconLabs/_nanoCLR/System.Device.Spi"
         ],
+        "src-mcuboot": [
+            "/src/CLR/Include/nanoCLR_Headers.h",
+            "/src/CLR/Include/nanoPackStruct.h",
+            "/src/CLR/Include/nanoVersion.h",
+            "/src/CLR/Include/nanoWeak.h",
+            "/src/HAL/Include/nanoHAL_Boot.h",
+            "/src/HAL/Include/nanoHAL_Capabilites.h",
+            "/src/HAL/nanoHAL_Boot.c",
+            "/src/HAL/nanoHAL_Capabilites.c"
+        ],
         "cmake-MCUboot": [
             "/CMake/Modules/FindMCUboot.cmake"
         ],
@@ -265,7 +275,7 @@
             "exclude": [ "@cmake-platforms", "@targets-ThreadX-vendors", "@booter-only" ]
         },
         "nanoMCUboot/ChibiOS": {
-            "include": [ "@repo-build", "@kconfig-mcuboot", "/MCUboot", "/targets/ChibiOS", "/targets/ChibiOS/_common/targetHAL_Watchdog.c", "@cmake-arm", "@cmake-ChibiOS", "@cmake-MCUboot" ],
+            "include": [ "@repo-build", "@kconfig-mcuboot", "/MCUboot", "@src-mcuboot", "/targets/ChibiOS", "/targets/ChibiOS/_common/targetHAL_Watchdog.c", "@cmake-arm", "@cmake-ChibiOS", "@cmake-MCUboot" ],
             "exclude": [ "@cmake-platforms", "@booter-only", "@clr-only", "/targets/ChibiOS/_common" ]
         },
         "nanoBooter/ChibiOS": {

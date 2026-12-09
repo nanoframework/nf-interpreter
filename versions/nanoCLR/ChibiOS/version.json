@@ -179,6 +179,7 @@
     ":!/targets/ChibiOS/_mcuboot/stm32f7_flash_bare.c",
     ":!/targets/ChibiOS/_mcuboot/stm32f7_flash_bare.h",
     ":!/targets/ChibiOS/_mcuboot/stm32_f7xx_flash.h",
+    ":!/targets/ChibiOS/_mcuboot/target_os.h",
     ":!/targets/ChibiOS/_nanoBooter"
   ]
 }
