@@ -77,3 +77,22 @@ uint8_t WP_TransmitMessage(WP_Message *message)
 
     return operationResult;
 }
+
+void WP_Transport_Flush(void)
+{
+#if (HAL_USE_SERIAL_USB == TRUE)
+    obqFlush(&SERIAL_DRIVER.obqueue);
+
+    for (uint32_t i = 0; i < 100 && !obqIsEmptyI(&SERIAL_DRIVER.obqueue); i++)
+    {
+        osalThreadSleepMilliseconds(1);
+    }
+#elif (HAL_USE_SERIAL == TRUE)
+    for (uint32_t i = 0; i < 100 && !oqIsEmptyI(&SERIAL_DRIVER.oqueue); i++)
+    {
+        osalThreadSleepMilliseconds(1);
+    }
+#endif
+
+    osalThreadSleepMilliseconds(10);
+}

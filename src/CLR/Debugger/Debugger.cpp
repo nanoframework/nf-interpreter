@@ -1294,6 +1294,8 @@ bool CLR_DBG_Debugger::Monitor_Reboot(WP_Message *msg)
     // on success, apply reboot options and set reboot pending flag
     if (success)
     {
+        WP_Transport_Flush();
+
         g_CLR_RT_ExecutionEngine.m_iReboot_Options = cmd->m_flags;
 
         CLR_EE_DBG_SET(RebootPending);
