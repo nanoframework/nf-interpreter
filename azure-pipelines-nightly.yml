@@ -271,15 +271,18 @@ jobs:
   # STM32
   - job: Build_STM32_targets
     condition: >-
-      or(
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true'),
-        contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_CHIBIOS__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true'),
+          contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_CHIBIOS__'], 'true')
+            )
           )
         )
       )
@@ -352,15 +355,18 @@ jobs:
   # ESP32 targets
   - job: Build_ESP32_targets
     condition: >-
-      or(
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true'),
-        contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_ESP32__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true'),
+          contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_ESP32__'], 'true')
+            )
           )
         )
       )
@@ -692,15 +698,18 @@ jobs:
   # TI SimpleLink
   - job: Build_TI_SimpleLink_targets
     condition: >-
-      or(
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_TI'], 'true'),
-        contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_TI__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_TI'], 'true'),
+          contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_TI__'], 'true')
+            )
           )
         )
       )
@@ -748,15 +757,18 @@ jobs:
   # ThreadX
   - job: Build_ThreadX_targets
     condition: >-
-      or(
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
-        eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_THREADX'], 'true'),
-        contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_THREADX__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], 'true'),
+          eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_THREADX'], 'true'),
+          contains(dependencies.Build_Pre_Checks.outputs['GetCommitDetails.COMMIT_MESSAGE'], '***BUILD_ALL***'),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_THREADX__'], 'true')
+            )
           )
         )
       )

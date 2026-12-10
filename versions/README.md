@@ -134,7 +134,7 @@ pwsh versions/Test-BuildCoverage.ps1 -BuildDir build -Component nanoCLR -Platfor
 ```
 
 - Exit code 1 and a list of uncovered files means the spec must be fixed: add the missing paths (or narrow an exclusion), regenerate, and re-run.
-- Uncovered *CMake configure inputs* are reported as warnings. Those excluded on purpose (e.g. other platforms' CMake files) aren't reported.
+- Uncovered *CMake configure inputs* are only listed in the log, unless `-StrictConfigureInputs` is set. Those excluded on purpose (e.g. other platforms' CMake files) aren't reported.
 - `-ShowUnused` lists include filters that don't match anything in that build: candidates for tightening, as long as no other target of the platform uses them.
 - It only checks the target that was built. Use a reference target per platform that enables most features.
 
@@ -146,7 +146,7 @@ When to run it:
 
 ## In Azure Pipelines
 
-Both scripts run in CI. Any issue **fails the build** (PR, branch and nightly) and is reported as an error annotation in the build summary and the PR checks, with the steps to fix it.
+Both scripts run in CI. Path filter validation failures and uncovered compiled files **fail the build** (PR, branch and nightly) and are reported as error annotations in the build summary and the PR checks, with the steps to fix them. Uncovered CMake configure inputs are informational: they only fail with `Test-BuildCoverage.ps1 -StrictConfigureInputs`, which CI doesn't use.
 
 | Check | Where | On failure |
 |---|---|---|

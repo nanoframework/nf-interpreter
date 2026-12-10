@@ -340,8 +340,8 @@ if ($Check)
 
 HOW TO FIX
   1. 'git add' any new, renamed or deleted files (the script only sees what git tracks).
-  2. pwsh versions/Update-PathFilters.ps1
-  3. Delete any version.json reported as not generated, or add its leaf to versions/pathfilters.json.
+  2. Delete any version.json reported as not generated, or add its leaf to versions/pathfilters.json.
+  3. pwsh versions/Update-PathFilters.ps1
   4. Commit versions/pathfilters.json together with the changed versions/**/version.json files and push.
 Details in versions/README.md.
 "@ -ForegroundColor Yellow
