@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Build System
 
-**Prerequisites:** CMake 3.31+, Ninja, Python 3 with `kconfiglib>=14.1.0`, and a cross-compiler toolchain appropriate for the target (ARM GCC, Xtensa GCC, RISC-V GCC), plus the relevant RTOS SDK. Local builds are fully supported when these tools are installed; dev containers (`ghcr.io/nanoframework/dev-container-*`) are the easiest path but not the only one.
+**Prerequisites:** CMake 3.31+, Ninja, Python 3 with `kconfiglib>=14.1.0`, and a cross-compiler toolchain appropriate for the target (ARM GCC, Xtensa GCC, RISC-V GCC), plus the relevant RTOS SDK. MCUboot targets also need the .NET 10 SDK, to sign images with `mcusign`. Local builds are fully supported when these tools are installed; dev containers (`ghcr.io/nanoframework/dev-container-*`) are the easiest path but not the only one.
 
 **Before starting a build, ask the user** whether they want to build locally (assuming tools are installed) or use a dev container. Do not assume one approach.
 

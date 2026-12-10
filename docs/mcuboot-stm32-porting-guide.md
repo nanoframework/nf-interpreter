@@ -18,7 +18,7 @@ MCUboot replaces nanoBooter as the first-stage bootloader. The result is two ind
 | `nanoBooter_MCUboot.elf` | MCUboot bootloader | ≤ 32 or 64 kB (see §5) |
 | `nanoCLR.elf` | .NET nanoFramework CLR | fills primary slot |
 
-MCUboot validates image signatures, performs firmware upgrades (swap-using-offset strategy), and then hands off to the CLR. The CLR binary is signed with `imgtool` as part of the build.
+MCUboot validates image signatures, performs firmware upgrades (swap-using-offset strategy), and then hands off to the CLR. The CLR binary is signed with `mcusign` as part of the build.
 
 MCUboot manages two images:
 - **Image 0** — nanoCLR runtime
@@ -56,8 +56,8 @@ Execution flow on boot:
 - ChibiOS with the target's board support (HAL drivers, `board.c`, `mcuconf.h`)
 - External storage driver (SPI, QSPI, or SDMMC) integrated into ChibiOS HAL
 - FatFs for SD card secondary slots (provided by ChibiOS community)
-- `imgtool` from the MCUboot project (`pip install imgtool`) for image signing
-- Signing key pair (Ed25519 or RSA); a development key is provided in the MCUboot source tree
+- .NET 10 SDK, to run the `mcusign` image signing tool (pinned in `.config/dotnet-tools.json`)
+- ECDSA P-256 signing key pair; a development key is provided in `MCUboot/keys`
 
 ---
 
@@ -230,7 +230,7 @@ Defines MCUboot compile-time tuning parameters for the board.
 //   FatFs virtual sector:         4U * 1024U
 #define MCUBOOT_EXTERNAL_FLASH_SECTOR_SIZE  (64U * 1024U)
 
-// Must match --header-size argument to imgtool sign.
+// Must match --header-size argument to mcusign sign.
 #define MCUBOOT_IMAGE_HEADER_SIZE       0x200U
 
 // Maximum sectors across any single slot.
@@ -396,16 +396,17 @@ Add a preset entry in `targets/ChibiOS/CMakePresets.json` for the MCUboot build,
 
 ---
 
-## 12. Image Signing with `imgtool`
+## 12. Image Signing with `mcusign`
 
-The nanoCLR binary must be signed before it can be validated by MCUboot. The build system calls `imgtool sign` as a post-build step.
+The nanoCLR binary must be signed before it can be validated by MCUboot. The build system calls `mcusign sign` as a post-build step.
 
 Basic command:
 
 ```bash
-imgtool sign \
+dotnet mcusign sign \
     --key <signing_key.pem> \
     --header-size 0x200 \
+    --pad-header \
     --align 4 \
     --version 1.0.0 \
     --slot-size <IMG0_PRI_SIZE_IN_BYTES> \
@@ -422,7 +423,7 @@ Key parameters:
 | `--slot-size` | IMG0 primary size in bytes | must match `NF_MCUBOOT_SLOT_IMG0_PRI_SIZE` exactly |
 | `--version` | semver string | MCUboot compares versions during upgrade decision |
 
-The signing key for production firmware must be kept secure. For development, use the test key from the MCUboot source tree (`root-ed25519.pem`).
+The signing key for production firmware must be kept secure. For development, use `MCUboot/keys/dev-signing-key.pem`.
 
 ---
 

@@ -699,7 +699,7 @@ static UpdateSessionResult verify_image(
         return UpdateSessionResult_BadTlv;
     }
 
-    // SHA-256 over header + payload + protected TLVs, exactly what imgtool hashed
+    // SHA-256 over header + payload + protected TLVs, exactly what the signing tool hashed
     if (Ifu_HashFlashRange(fa, imageOffset, span, computed) != 0)
     {
         return UpdateSessionResult_FlashError;

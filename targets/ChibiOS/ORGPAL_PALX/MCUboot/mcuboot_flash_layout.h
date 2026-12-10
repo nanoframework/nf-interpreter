@@ -25,7 +25,7 @@
 //   image a slot can actually hold is (logical_sectors - 1) * 256 kB:
 //     image 0 primary: 4 LS -> 768 kB usable  (PALX nanoCLR has no networking/crypto stack)
 //     image 1 primary: 3 LS -> 512 kB usable  (deploy payload)
-//   imgtool's --slot-size (NF_MCUBOOT_SLOT_SIZE in CMakePresets.json) is set to that
+//   mcusign's --slot-size (NF_MCUBOOT_SLOT_SIZE in CMakePresets.json) is set to that
 //   usable value, not the physical slot size, so an oversized image is rejected at
 //   sign time rather than at swap time.
 //

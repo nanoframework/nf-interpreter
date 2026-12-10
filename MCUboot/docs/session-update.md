@@ -125,7 +125,7 @@ Cost: no extra flash wear, no configuration record, works identically for every 
    `IMAGE_TLV_INFO_MAGIC` and `span + it_tlv_tot <= TotalLength`; walk the TLVs for
    `IMAGE_TLV_SHA256` → `IFU_E_BAD_TLV` on any structural problem.
 3. SHA-256 (tinycrypt, already part of the MCUboot tree) over `[0, span)` — exactly what
-   `imgtool` hashes — compared with the TLV digest → `IFU_E_HASH_MISMATCH`.
+   `mcusign` hashes — compared with the TLV digest → `IFU_E_HASH_MISMATCH`.
 4. With `requestUpdate`: `boot_set_pending_multi(image, 0)`, a revertible test swap on the next
    reboot. Failure is reported as `IFU_E_FLASH`. Without it the image is only recorded as
    *waiting* (see below).

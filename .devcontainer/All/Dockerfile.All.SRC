@@ -159,7 +159,16 @@ RUN mkdir -p  $HEX2DFU_PATH \
     && chmod +x  $HEX2DFU_PATH/hex2dfu
 
 # Installing python dependencies for the container
-RUN pip3 install --no-cache-dir pyserial "kconfiglib>=14.1.0" imgtool
+RUN pip3 install --no-cache-dir pyserial "kconfiglib>=14.1.0"
+
+# Install .NET SDK 10.0 (needed by mcusign to sign MCUboot images)
+RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+    && chmod +x /tmp/dotnet-install.sh \
+    && /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet \
+    && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet \
+    && rm /tmp/dotnet-install.sh
+
+ENV DOTNET_ROOT=/usr/share/dotnet
 
 # Install ESP-IDF
 ENV IDF_PATH=/sources/esp-idf

@@ -20,14 +20,19 @@ This directory contains signing keys for the nanoFramework MCUboot integration.
 
 ## Generating a New Key Pair
 
-Use `imgtool` from the MCUboot project (install via `pip install imgtool`):
+Use `mcusign`, a .NET local tool pinned in `.config/dotnet-tools.json`. It needs the .NET 10 SDK.
+Install it by running this at the repository root, where the commands below also have to be run from:
+
+```bash
+dotnet tool restore
+```
 
 ```bash
 # Generate a new ECDSA P-256 key pair
-imgtool keygen --key dev-signing-key.pem --type ecdsa-p256
+dotnet mcusign keygen --key MCUboot/keys/dev-signing-key.pem --type ecdsa-p256
 
 # Extract the public key as a C source file for embedding in MCUboot
-imgtool getpub --key dev-signing-key.pem --lang c > signing_pub_key.c
+dotnet mcusign getpub --key MCUboot/keys/dev-signing-key.pem --lang c --output MCUboot/keys/signing_pub_key.c
 ```
 
 The `signing_pub_key.c` output contains:
@@ -45,13 +50,13 @@ will be accepted.
 
 ## Signing a Firmware Image
 
-After building nanoCLR, sign the binary with `imgtool`:
+After building nanoCLR, sign the binary with `mcusign`:
 
 ```bash
-imgtool sign \
-    --key dev-signing-key.pem \
+dotnet mcusign sign \
+    --key MCUboot/keys/dev-signing-key.pem \
     --align 4 \
-    --version 1.0.0.0 \
+    --version 1.0.0+0 \
     --header-size 0x200 \
     --pad-header \
     --slot-size <slot_size_bytes> \
@@ -64,7 +69,7 @@ For ESP32 targets, use `--header-size 0x20` and `--align 32` (if flash encryptio
 Verify a signed image:
 
 ```bash
-imgtool verify --key root-ec256.pem nanoCLR-signed.bin
+dotnet mcusign verify --key MCUboot/keys/dev-signing-key.pem nanoCLR-signed.bin
 ```
 
 ---
@@ -83,7 +88,7 @@ imgtool verify --key root-ec256.pem nanoCLR-signed.bin
 
 When a production key needs to be rotated:
 
-1. Generate a new key pair with `imgtool keygen`.
+1. Generate a new key pair with `mcusign keygen`.
 2. Rebuild MCUboot with the new public key embedded.
 3. Flash the new MCUboot binary to all devices **before** distributing firmware signed with the new key.
 4. All devices must be updated to the new MCUboot before old-key firmware stops working.
@@ -93,26 +98,26 @@ When a production key needs to be rotated:
 
 ---
 
-## imgtool Quick Reference
+## mcusign Quick Reference
 
 ```bash
-# Install imgtool
-pip install imgtool
+# Install mcusign (at the repository root)
+dotnet tool restore
 
 # Generate key
-imgtool keygen --key <keyfile.pem> --type ecdsa-p256
+dotnet mcusign keygen --key <keyfile.pem> --type ecdsa-p256
 
 # Extract public key (C source)
-imgtool getpub --key <keyfile.pem> --lang c
+dotnet mcusign getpub --key <keyfile.pem> --lang c
 
 # Sign image
-imgtool sign --key <keyfile.pem> --align <n> --version <x.y.z.b> \
-             --header-size <hdr> --pad-header --slot-size <size> \
+dotnet mcusign sign --key <keyfile.pem> --align <n> --version <x.y.z+b> \
+                    --header-size <hdr> --pad-header --slot-size <size> \
              <input.bin> <output-signed.bin>
 
 # Verify signed image
-imgtool verify --key <pubkey.pem> <signed.bin>
+dotnet mcusign verify --key <pubkey.pem> <signed.bin>
 
-# Show image header/TLV info
-imgtool imginfo <signed.bin>
+# Print the image digest
+dotnet mcusign hash <signed.bin>
 ```

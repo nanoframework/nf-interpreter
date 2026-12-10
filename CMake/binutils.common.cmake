@@ -445,7 +445,7 @@ function(nf_generate_build_output_files target)
 
 endfunction()
 
-# MCUboot targets: signs the nanoCLR binary with imgtool, so MCUboot can validate it, into nanoCLR.signed.bin and
+# MCUboot targets: signs the nanoCLR binary with mcusign, so MCUboot can validate it, into nanoCLR.signed.bin and
 # regenerates the HEX from it as nanoCLR.signed.hex. The unsigned nanoCLR.bin and nanoCLR.hex are removed, so every
 # nanoCLR file of the build is signed and says so.
 # Must be called after nf_generate_build_output_files() for nanoCLR, from the target CMakeLists.txt (the flash layout
@@ -460,24 +460,38 @@ function(nf_sign_nanoclr_image)
         message(FATAL_ERROR "NF_MCUBOOT_SIGNING_KEY must be set when NF_FEATURE_HAS_MCUBOOT is enabled")
     endif()
 
-    find_program(IMGTOOL imgtool)
-    if(NOT IMGTOOL)
-        message(FATAL_ERROR "imgtool not found. Install it with: pip install imgtool")
+    find_program(DOTNET_EXECUTABLE dotnet)
+    if(NOT DOTNET_EXECUTABLE)
+        message(FATAL_ERROR "dotnet not found. Install the .NET 10 SDK to sign MCUboot images.")
     endif()
+
+    # mcusign is a .NET local tool, pinned in .config/dotnet-tools.json
+    execute_process(
+        COMMAND ${DOTNET_EXECUTABLE} tool restore
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        RESULT_VARIABLE TOOL_RESTORE_RESULT
+        OUTPUT_VARIABLE TOOL_RESTORE_OUTPUT
+        ERROR_VARIABLE TOOL_RESTORE_OUTPUT)
+    if(NOT TOOL_RESTORE_RESULT EQUAL 0)
+        message(FATAL_ERROR "'dotnet tool restore' failed:\n${TOOL_RESTORE_OUTPUT}")
+    endif()
+
+    # signing runs from the source directory, so a relative key path has to be resolved before
+    get_filename_component(NANOCLR_SIGNING_KEY "${NF_MCUBOOT_SIGNING_KEY}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
 
     set(NANOCLR_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.bin)
     set(NANOCLR_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.hex)
     set(NANOCLR_SIGNED_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.bin)
     set(NANOCLR_SIGNED_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.hex)
 
-    # nanoCLR version in imgtool format maj.min.rev+build
+    # nanoCLR version in MCUboot format maj.min.rev+build
     set(NF_NANOCLR_SIGNED_IMAGE_VERSION
         "${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}+${NANOCLR_VERSION_REVISION}")
 
     # Sign the binary into the .signed.bin file then remove the unsigned one
     add_custom_command(TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
-        COMMAND ${IMGTOOL} sign
-            --key "${NF_MCUBOOT_SIGNING_KEY}"
+        COMMAND ${DOTNET_EXECUTABLE} tool run mcusign sign
+            --key "${NANOCLR_SIGNING_KEY}"
             --align 4
             --version "${NF_NANOCLR_SIGNED_IMAGE_VERSION}"
             --header-size "${NF_MCUBOOT_HEADER_SIZE}"
@@ -487,7 +501,8 @@ function(nf_sign_nanoclr_image)
             "${NANOCLR_SIGNED_BIN_FILE}"
         COMMAND ${CMAKE_COMMAND} -E remove -f "${NANOCLR_BIN_FILE}"
 
-        COMMENT "Sign nanoCLR binary with imgtool (MCUboot)")
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Sign nanoCLR binary with mcusign (MCUboot)")
 
     # Regenerate the HEX from the now-signed binary, rebased to image 0's primary slot base address.
     set(MCUBOOT_IMG0_FLASH_LAYOUT_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/MCUboot/mcuboot_flash_layout.h)

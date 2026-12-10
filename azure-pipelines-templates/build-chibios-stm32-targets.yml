@@ -11,6 +11,12 @@ steps:
     parameters:
       repoDirectory: ${{ parameters.repoDirectory }}
 
+  - task: UseDotNet@2
+    displayName: Install .NET SDK for mcusign
+    inputs:
+      packageType: sdk
+      version: 10.0.x
+
   - task: CMake@1
     displayName: Setup CMake (DFU, no SRecord)
     condition: and(eq(variables['NeedsDFU'], true), eq(variables['NeedsSRECORD'], 'false'))

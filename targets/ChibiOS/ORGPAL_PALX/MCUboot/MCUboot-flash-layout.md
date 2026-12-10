@@ -30,7 +30,7 @@ The previous 32 kB logical sector (CLR primary at `0x08018000` / 672 kB) split t
 
 MCUboot rounds the swap trailer up to a whole logical sector, so the largest image a slot can hold is **`(logical_sectors − 1) × 256 kB`**:
 
-| Slot | Physical | Logical sectors | Usable | `imgtool --slot-size` |
+| Slot | Physical | Logical sectors | Usable | `mcusign --slot-size` |
 |---|---|---|---|---|
 | Image 0 primary (CLR) | 1024 kB | 4 | **768 kB** | `0xC0000` |
 | Image 1 primary (deploy) | 768 kB | 3 | **512 kB** | `0x80000` |
@@ -56,7 +56,7 @@ MCUboot rounds the swap trailer up to a whole logical sector, so the largest ima
 | Upgrade strategy | `MCUBOOT_SWAP_USING_OFFSET` | no scratch area required |
 | `MCUBOOT_IMAGE_NUMBER` | 2 | Image 0 = nanoCLR, Image 1 = deployment |
 | `MCUBOOT_LOGICAL_SECTOR_SIZE` | `0x40000` (256 kB) | swap erase/copy unit; must align to real erase pages in every primary slot |
-| `MCUBOOT_HEADER_SIZE` | `0x400` (1024 B) | `CONFIG_NF_MCUBOOT_HEADER_SIZE`; must match `--header-size` in `imgtool sign`; larger than the usual `0x200` because ChibiOS aligns `.vectors` to a 1024-byte boundary by default |
+| `MCUBOOT_HEADER_SIZE` | `0x400` (1024 B) | `CONFIG_NF_MCUBOOT_HEADER_SIZE`; must match `--header-size` in `mcusign sign`; larger than the usual `0x200` because ChibiOS aligns `.vectors` to a 1024-byte boundary by default |
 | `MCUBOOT_EXTERNAL_FLASH_SECTOR_SIZE` | 32 kB | W25Q512 block erase (0x52); `MCUBOOT_LOGICAL_SECTOR_SIZE` and all secondary offsets/sizes are whole multiples of it |
 | `MCUBOOT_ERASE_PROGRESSIVELY` | enabled (via swap-using-offset, shared config) | serial-recovery upload erases the slot sector-by-sector as chunks arrive |
 | `MCUBOOT_MAX_IMG_SECTORS` | 64 (generic default when logical sectors are configured) | largest slot = image 0 secondary, 1280 kB ÷ 256 kB = 5 logical sectors |
@@ -67,7 +67,7 @@ With `NF_FEATURE_MCUBOOT_HAS_USB_MSD` enabled (default in `defconfig`), before `
 
 | Item | Value |
 |---|---|
-| Files (root of the volume) | `nanoCLR-*.bin` → image 0, `nanoDeployment-*.bin` → image 1 (e.g. `nanoCLR-1.2.3.bin`); two separate signed files (`imgtool sign --header-size 0x400 --pad-header --slot-size <usable>`), no bundle. Several matches → the highest image version wins |
+| Files (root of the volume) | `nanoCLR-*.bin` → image 0, `nanoDeployment-*.bin` → image 1 (e.g. `nanoCLR-1.2.3.bin`); two separate signed files (`mcusign sign --header-size 0x400 --pad-header --slot-size <usable>`), no bundle. Several matches → the highest image version wins |
 | Placement | one logical sector in (`+0x40000`) as `MCUBOOT_SWAP_USING_OFFSET` requires; max file size = usable image size (768 kB / 512 kB) |
 | Image identity | the SHA-256 TLV of the image (verified against the bytes in flash), **not** the version number: a rebuilt image with an unchanged version is still imported. Files without a SHA-256 TLV are ignored |
 | After import | copy in flash hashed against the file's SHA-256 (mismatch → slot erased, file not tagged), slot marked pending (**test** swap; the app confirms), file kept, `<file>.used` gets a line `<STM32 UID hex> <version> <size> <sha256 first 16 hex>` |

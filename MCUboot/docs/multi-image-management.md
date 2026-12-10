@@ -115,7 +115,7 @@ See [Why it does not work here](#why-it-does-not-work-here) for what that means 
 
 MCUboot lets an image declare a minimum version of another image via the
 `IMAGE_TLV_DEPENDENCY (0x40)` TLV, embedded by passing `--dependencies` to
-`imgtool sign`. The obvious use would be for a deployment package (Image 1) to declare
+`mcusign sign`. The obvious use would be for a deployment package (Image 1) to declare
 the minimum nanoCLR version its assemblies need, so MCUboot refuses to swap it in against
 an older CLR.
 
@@ -138,7 +138,7 @@ nanoCLR image, and an empty deployment placeholder for `deploy_0`. Neither passe
 `--dependencies`.
 
 Real deployment images are **not** produced by this repository. A developer signs their
-compiled C# application externally with `imgtool`, choosing the key, version and slot
+compiled C# application externally with `mcusign`, choosing the key, version and slot
 size for their target. The constraint above binds that external step: whatever else those
 invocations carry, `--dependencies` must not be among it.
 
@@ -153,8 +153,8 @@ is defined — see `boot_compare_version()` in `bootutil_loader.c`. nanoFramewor
 The supported form — no `--dependencies`:
 
 ```bash
-imgtool sign \
-    --key dev-signing-key.pem \
+dotnet mcusign sign \
+    --key MCUboot/keys/dev-signing-key.pem \
     --align 4 \
     --version 1.2.0+0 \
     --header-size 0x400 \
@@ -171,17 +171,17 @@ Two things to get right:
 * `--slot-size` is **image 1's usable size, not image 0's, and not either slot's physical
   size.** See below for where to find it.
 
-Versions are `maj.min.rev[+build]` (`imgtool/version.py`); a four-dot `1.2.0.0` is a parse
+Versions are `maj.min.rev[+build]`; a four-dot `1.2.0.0` is a parse
 error, so a nanoFramework 4-component version is written `1.2.0+0`.
 
 ### Finding the right `--slot-size`
 
-`--slot-size` is the only size check `imgtool sign` performs at sign time. Get it wrong and
+`--slot-size` is the only size check `mcusign sign` performs at sign time. Get it wrong and
 that check doesn't fail loudly — the image signs successfully against the wrong ceiling,
 and an oversized image only fails on the device, at swap time.
 
 Every target's `MCUboot-flash-layout.md` has a "Usable image size" table with an
-`imgtool --slot-size` column - one row per image. Always use the **Image 1 (deploy)** row
+`mcusign --slot-size` column - one row per image. Always use the **Image 1 (deploy)** row
 and the **usable** value, never image 0's row and never either slot's physical size:
 MCUboot reserves one whole logical sector for the swap trailer, so usable is always one
 logical sector less than physical. Image 0's value is applied automatically by the build
@@ -296,9 +296,9 @@ workflow.
 | Update path | Image signed? | Signature required by MCUboot? | Who performs signing |
 |---|---|---|---|
 | Wire Protocol → `deploy_0` | No | No (validation disabled in Debug builds) | N/A |
-| MCUboot IFU → `deploy_1` → `deploy_0` | **Yes** | **Yes** | Build pipeline (`imgtool sign`) |
-| MCUboot IFU → Image 1 secondary → primary | **Yes** | **Yes** | Build pipeline (`imgtool sign`) |
-| nanoff firmware flash → Image 0 primary | **Yes** | **Yes** | CI build (`imgtool sign` post-build step) |
+| MCUboot IFU → `deploy_1` → `deploy_0` | **Yes** | **Yes** | Build pipeline (`mcusign sign`) |
+| MCUboot IFU → Image 1 secondary → primary | **Yes** | **Yes** | Build pipeline (`mcusign sign`) |
+| nanoff firmware flash → Image 0 primary | **Yes** | **Yes** | CI build (`mcusign sign` post-build step) |
 
 The signing requirement applies **only to the IFU staging path** (`deploy_1` / Image 0
 secondary). Direct Wire Protocol writes to `deploy_0` are **never** required to be signed
@@ -312,6 +312,6 @@ Image 1 (deployment package) signing is a **Phase 1+** deliverable. The IFU clie
 (nanoff or a managed app) is responsible for signing the deployment package before
 staging it in `deploy_1`.
 
-For Image 0 (nanoCLR), the `imgtool sign` post-build step is already integrated into
+For Image 0 (nanoCLR), the `mcusign sign` post-build step is already integrated into
 the CMake build system (`CMake/binutils.common.cmake`), gated by
 `NF_FEATURE_HAS_MCUBOOT`. See `MCUboot/keys/README.md` for signing commands.

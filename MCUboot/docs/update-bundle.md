@@ -37,7 +37,7 @@ entry:
 The C definitions are `mcuboot_bundle_header` / `mcuboot_bundle_entry` in
 `MCUboot/include/mcuboot_media_import.h`.
 
-Each entry is a complete `imgtool sign` output, byte for byte what would otherwise be a
+Each entry is a complete `mcusign sign` output, byte for byte what would otherwise be a
 loose `nanoCLR-*.bin` / `nanoDeployment-*.bin` file. Sign each image for its own slot (see
 "Finding the right `--slot-size`" in [multi-image-management.md](multi-image-management.md)).
 Bytes between the entry table and the first image, and between images, are ignored (padding).

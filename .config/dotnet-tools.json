@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "mcusign": {
+      "version": "1.0.9",
+      "commands": [
+        "mcusign"
+      ],
+      "rollForward": false
+    }
+  }
+}

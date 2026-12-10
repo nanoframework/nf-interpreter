@@ -31,7 +31,7 @@
 //
 // Signature algorithm - ECDSA P-256 (secp256r1).
 // Chosen for small key/signature size and fast Cortex-M verification.
-// The public key is compiled into the MCUboot binary; signing uses imgtool.
+// The public key is compiled into the MCUboot binary; signing uses mcusign.
 //
 #define MCUBOOT_SIGN_EC256
 
@@ -206,7 +206,7 @@ extern void nf_mcuboot_cpu_idle(void);
 
 //
 // Image header size - must match the flash layout reserved header area and
-// the imgtool sign --header-size argument.
+// the mcusign sign --header-size argument.
 // Configured via CONFIG_NF_MCUBOOT_HEADER_SIZE in Kconfig (default 0x200 = 512 bytes).
 //
 #if defined(CONFIG_NF_MCUBOOT_HEADER_SIZE)

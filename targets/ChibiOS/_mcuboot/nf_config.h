@@ -30,7 +30,7 @@
 #define CONFIG_NF_MCUBOOT_IMAGE_NUMBER 2
 #endif
 
-// Image header size in bytes — must match imgtool sign --header-size.
+// Image header size in bytes — must match mcusign sign --header-size.
 #ifndef CONFIG_NF_MCUBOOT_HEADER_SIZE
 #define CONFIG_NF_MCUBOOT_HEADER_SIZE 0x200
 #endif

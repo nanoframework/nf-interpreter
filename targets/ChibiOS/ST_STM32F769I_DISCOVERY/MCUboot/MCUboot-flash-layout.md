@@ -32,7 +32,7 @@ The previous 32 kB logical sector (CLR primary at `0x08018000` / 928 kB) split t
 
 MCUboot rounds the swap trailer up to a whole logical sector, so the largest image a slot can hold is **`(logical_sectors − 1) × 256 kB`**:
 
-| Slot | Physical | Logical sectors | Usable | `imgtool --slot-size` |
+| Slot | Physical | Logical sectors | Usable | `mcusign --slot-size` |
 |---|---|---|---|---|
 | Image 0 primary (CLR) | 1280 kB | 5 | **1024 kB** | `0x100000` |
 | Image 1 primary (deploy) | 512 kB | 2 | **256 kB** | `0x40000` |
@@ -65,7 +65,7 @@ The import rules are the same as on ORGPAL_PALTHREE (see "Update files on SD car
 | `MCUBOOT_IMAGE_NUMBER` | 2 | Image 0 = nanoCLR, Image 1 = deployment |
 | `MCUBOOT_LOGICAL_SECTOR_SIZE` | `0x40000` (256 kB) | swap erase/copy unit; must align to real erase pages in every primary slot |
 | `MCUBOOT_FLASH_WRITE_ALIGNMENT` | 4 bytes | STM32F7 FLASHv2 word-write minimum |
-| `MCUBOOT_IMAGE_HEADER_SIZE` | `0x400` (1024 B) | `CONFIG_NF_MCUBOOT_HEADER_SIZE`; must match `--header-size` in `imgtool sign` |
+| `MCUBOOT_IMAGE_HEADER_SIZE` | `0x400` (1024 B) | `CONFIG_NF_MCUBOOT_HEADER_SIZE`; must match `--header-size` in `mcusign sign` |
 | `MCUBOOT_EXTERNAL_FLASH_SECTOR_SIZE` | 32 kB | placeholder until the secondary-slot device is defined |
 | `MCUBOOT_ERASE_PROGRESSIVELY` | enabled (via swap-using-offset, shared config) | serial-recovery upload erases the slot sector-by-sector as chunks arrive |
 | `MCUBOOT_MAX_IMG_SECTORS` | 64 (generic default when logical sectors are configured) | largest slot = image 0 secondary, 1536 kB ÷ 256 kB = 6 logical sectors |

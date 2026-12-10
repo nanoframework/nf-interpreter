@@ -60,6 +60,7 @@ Kconfig*              # Kconfig configuration system (feature flags, APIs, RTOS,
 - Cross-compilation toolchains (ARM GCC, Xtensa GCC, RISC-V GCC) depending on target.
 - Platform SDKs (ESP-IDF v5.5.6, ChibiOS, ThreadX, etc.).
 - Python 3 with `kconfiglib>=14.1.0` (from `requirements.txt`).
+- .NET 10 SDK for MCUboot targets, to sign images with `mcusign`.
 - **Dev containers** are the recommended way to build. Pre-built images:
   - `ghcr.io/nanoframework/dev-container-all` (all platforms)
   - `ghcr.io/nanoframework/dev-container-esp32`

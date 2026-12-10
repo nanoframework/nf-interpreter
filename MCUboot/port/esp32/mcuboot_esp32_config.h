@@ -24,7 +24,7 @@
 #define MCUBOOT_ESP32_FLASH_SECTOR_SIZE (4 * 1024U)
 
 // MCUboot image header size in bytes for ESP32 Espressif port.
-// Must match the --header-size argument passed to imgtool sign.
+// Must match the --header-size argument passed to mcusign sign.
 // 0x20 is the standard value for the Espressif MCUboot port.
 // TODO(ifu-phase2): Confirm with MCUboot Espressif port boot/espressif/include/esp_mcuboot_image.h.
 #define MCUBOOT_IMAGE_HEADER_SIZE 0x20
