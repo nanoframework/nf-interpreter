@@ -38,6 +38,8 @@ jobs:
 
       - template: azure-pipelines-templates/set-build-number.yml
 
+      - template: azure-pipelines-templates/check-version-path-filters.yml
+
       - template: azure-pipelines-templates/get-commit-details.yml@templates
 
       # check build options
@@ -806,12 +808,14 @@ jobs:
   # report build failure to Discord
   - job: Report_Build_Failure
     dependsOn:
+      - Build_Pre_Checks
       - Build_STM32_targets
       - Build_ESP32_targets
       - Build_TI_SimpleLink_targets
       - Build_ThreadX_targets
     condition: >-
       or(
+        failed('Build_Pre_Checks'),
         failed('Build_STM32_targets'),
         failed('Build_ESP32_targets'),
         failed('Build_TI_SimpleLink_targets'),

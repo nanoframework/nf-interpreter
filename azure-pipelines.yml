@@ -72,6 +72,8 @@ jobs:
 
       - template: azure-pipelines-templates/set-build-number.yml
 
+      - template: azure-pipelines-templates/check-version-path-filters.yml
+
       # get commit message
       - powershell: |
           git config --global user.email "nfbot"
@@ -333,21 +335,6 @@ jobs:
 
         name: TargetsToBuild
         displayName: Get targets to build
-
-      - task: PowerShell@2
-        displayName: Check version path filters are up to date
-        condition: >-
-          and(
-            succeeded(),
-            ne(variables['System.PullRequest.PullRequestId'], ''),
-            ne(variables['BuildOptions.SKIP_BUILD'], 'true')
-          )
-        inputs:
-          targetType: "inline"
-          pwsh: true
-          script: ./versions/Update-PathFilters.ps1 -Check
-          errorActionPreference: "stop"
-          failOnStderr: false
 
       - task: DotNetCoreCLI@2
         condition: eq( variables['StartReleaseCandidate'], true )
@@ -1826,6 +1813,7 @@ jobs:
   # report build failure to Discord
   - job: Report_Build_Failure
     dependsOn:
+      - Build_Pre_Checks
       - Build_STM32_targets
       - Build_ChibiOS_RP_targets
       - Build_ESP32_targets
@@ -1840,6 +1828,7 @@ jobs:
       and(
         ne( dependencies.Check_Code_Style.outputs['Check_Code_Style.CODE_STYLE_CHECK_FAILED'], 'true'),
         or(
+          failed('Build_Pre_Checks'),
           failed('Build_STM32_targets'),
           failed('Build_ChibiOS_RP_targets'),
           failed('Build_ESP32_targets'),

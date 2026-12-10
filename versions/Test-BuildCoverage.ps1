@@ -34,10 +34,6 @@
 .PARAMETER StrictConfigureInputs
     Treat uncovered CMake configure inputs as errors.
 
-.PARAMETER WarnOnly
-    Report uncovered files as warnings and exit with 0. In Azure Pipelines the task is then marked as
-    'succeeded with issues'. Used for branch builds, where a coverage gap shouldn't block publishing.
-
 .NOTES
     When running in Azure Pipelines (TF_BUILD is set) the issues are also reported with logging commands,
     so they show in the build summary and in the PR checks.
@@ -60,21 +56,19 @@ param (
 
     [switch]$ShowUnused,
 
-    [switch]$StrictConfigureInputs,
-
-    [switch]$WarnOnly
+    [switch]$StrictConfigureInputs
 )
 
 $ErrorActionPreference = 'Stop'
 
 $isAzurePipelines = $env:TF_BUILD -eq 'True'
 
-# reports an issue with an Azure Pipelines logging command (no-op when running locally)
-function Write-PipelineIssue([string]$type, [string]$repoPath, [string]$message)
+# reports an error with an Azure Pipelines logging command (no-op when running locally)
+function Write-PipelineError([string]$repoPath, [string]$message)
 {
     if ($isAzurePipelines)
     {
-        Write-Host "##vso[task.logissue type=$type;sourcepath=$($repoPath.TrimStart('/'))]$message"
+        Write-Host "##vso[task.logissue type=error;sourcepath=$($repoPath.TrimStart('/'))]$message"
     }
 }
 
@@ -113,6 +107,18 @@ function Test-UnderAny([string]$path, [System.Collections.Generic.HashSet[string
     }
 
     return $false
+}
+
+function Get-UncoveredReason([string]$path)
+{
+    $exclude = $excludes | Where-Object { Test-Under $path $_ } | Select-Object -First 1
+
+    if ((Test-Included $path) -and $exclude)
+    {
+        return "excluded by ':!$exclude'"
+    }
+
+    return 'not included'
 }
 
 function Test-Under([string]$path, [string]$parent)
@@ -291,9 +297,6 @@ foreach ($item in $configureInputs)
 
 Write-Host "$Component ($Platform): $($objects.Count) objects, $($usedPaths.Count) repository files compiled in."
 
-$compiledIssueType = if ($WarnOnly) { 'warning' } else { 'error' }
-$configureIssueType = if ($StrictConfigureInputs -and -not $WarnOnly) { 'error' } else { 'warning' }
-
 if ($uncovered.Count -gt 0)
 {
     Write-Host "`nCompiled files NOT covered by versions/$Component/$Platform path filters:" -ForegroundColor Red
@@ -304,24 +307,25 @@ if ($uncovered.Count -gt 0)
 
     foreach ($path in $uncovered)
     {
-        Write-Host "  $path"
+        $reason = Get-UncoveredReason $path
+        Write-Host "  $path ($reason)"
 
         if ($annotated -lt $maxAnnotations)
         {
-            Write-PipelineIssue $compiledIssueType $path "Compiled into $Component but not covered by versions/$Component/$Platform path filters: a change to this file won't bump the version. Fix versions/pathfilters.json and run versions/Update-PathFilters.ps1."
+            Write-PipelineError $path "Compiled into $Component but $reason in versions/$Component/$Platform path filters: a change to this file won't bump the version."
             $annotated++
         }
     }
 
     if ($uncovered.Count -gt $maxAnnotations)
     {
-        Write-PipelineIssue $compiledIssueType "versions/$Component/$Platform/version.json" "...and $($uncovered.Count - $maxAnnotations) more files not covered by the path filters, see the log."
+        Write-PipelineError "versions/$Component/$Platform/version.json" "...and $($uncovered.Count - $maxAnnotations) more files not covered by the path filters, see the log."
     }
 }
 
 if ($uncoveredConfigure.Count -gt 0)
 {
-    $color = if ($configureIssueType -eq 'error') { 'Red' } else { 'Yellow' }
+    $color = if ($StrictConfigureInputs) { 'Red' } else { 'Yellow' }
     Write-Host "`nCMake configure inputs NOT covered by the path filters:" -ForegroundColor $color
 
     foreach ($path in $uncoveredConfigure)
@@ -331,7 +335,7 @@ if ($uncoveredConfigure.Count -gt 0)
         # informational only, unless strict: configure inputs are shared by all images (e.g. CLR only templates)
         if ($StrictConfigureInputs)
         {
-            Write-PipelineIssue $configureIssueType $path "CMake configure input not covered by versions/$Component/$Platform path filters."
+            Write-PipelineError $path "CMake configure input not covered by versions/$Component/$Platform path filters."
         }
     }
 }
@@ -359,14 +363,17 @@ if (-not $hasIssues)
     exit 0
 }
 
-if (-not $WarnOnly)
-{
-    exit 1
-}
+Write-Host @"
 
-Write-Host "`nCoverage gaps reported as warnings (-WarnOnly)." -ForegroundColor Yellow
+HOW TO FIX
+  1. In versions/pathfilters.json, leaf '$Component/$Platform': add the files listed above to 'include'
+     (or to a set it references), or narrow the 'exclude' that hides them.
+  2. pwsh versions/Update-PathFilters.ps1
+  3. pwsh versions/Update-PathFilters.ps1 -Check
+  4. Commit versions/pathfilters.json together with the changed versions/**/version.json files.
+Details in versions/README.md.
+"@ -ForegroundColor Yellow
 
-if ($isAzurePipelines)
-{
-    Write-Host '##vso[task.complete result=SucceededWithIssues;]'
-}
+Write-PipelineError 'versions/pathfilters.json' "HOW TO FIX: add the uncovered files to leaf '$Component/$Platform' in versions/pathfilters.json (or narrow its 'exclude'), run 'pwsh versions/Update-PathFilters.ps1', commit the spec and the changed version.json files."
+
+exit 1

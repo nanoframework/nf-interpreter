@@ -18,7 +18,6 @@ steps:
       workingDirectory: ${{ parameters.repoDirectory }}
       script: |
         $leaf = "${{ parameters.versionLeaf }}"
-        $warnOnly = [string]::IsNullOrEmpty($env:SYSTEM_PULLREQUEST_PULLREQUESTID)
         $failed = $false
 
         foreach ($component in 'nanoBooter', 'nanoCLR', 'nanoMCUboot')
@@ -27,13 +26,15 @@ steps:
             # (the .bin is always at the build root, nanoMCUboot's .elf isn't)
             $binaryName = if ($component -eq 'nanoMCUboot') { 'nanoMcubooter' } else { $component }
 
-            if (-not (Test-Path "build/$binaryName.bin") -or -not (Test-Path "versions/$component/$leaf/version.json"))
+            $built = (Test-Path "build/$binaryName.bin") -or (Test-Path "build/$binaryName.signed.bin")
+
+            if (-not $built -or -not (Test-Path "versions/$component/$leaf/version.json"))
             {
                 Write-Host "Skipping $component, not built for this target or no versions/$component/$leaf."
                 continue
             }
 
-            & ./versions/Test-BuildCoverage.ps1 -BuildDir build -Component $component -Platform $leaf -WarnOnly:$warnOnly
+            & ./versions/Test-BuildCoverage.ps1 -BuildDir build -Component $component -Platform $leaf
 
             if ($LASTEXITCODE -ne 0)
             {
@@ -43,7 +44,7 @@ steps:
 
         if ($failed)
         {
-            Write-Host "##vso[task.logissue type=error]Files compiled into the firmware aren't covered by the version path filters. See versions/README.md."
+            Write-Host "##vso[task.logissue type=error]Files compiled into the firmware aren't covered by the version path filters. Look for 'HOW TO FIX' in the log of this step."
             exit 1
         }
       errorActionPreference: "stop"
