@@ -51,8 +51,10 @@ function Write-PipelineError([string]$repoPath, [string]$message)
 # spec errors (unknown set, path or pattern not matching anything) are terminating errors
 trap
 {
-    Write-PipelineError 'versions/pathfilters.json' $_.Exception.Message
+    $fix = "Fix versions/pathfilters.json (was the path renamed or removed?), then run 'pwsh versions/Update-PathFilters.ps1' and commit the changes."
+    Write-PipelineError 'versions/pathfilters.json' "$($_.Exception.Message). $fix"
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "`nHOW TO FIX: $fix" -ForegroundColor Yellow
     exit 1
 }
 
@@ -334,7 +336,15 @@ if ($Check)
             Write-PipelineError "versions/$orphan/version.json" "Not generated from versions/pathfilters.json. Add the leaf to the spec or delete the file."
         }
 
-        Write-Host "Run 'pwsh versions/Update-PathFilters.ps1' and commit the changes."
+        Write-Host @"
+
+HOW TO FIX
+  1. 'git add' any new, renamed or deleted files (the script only sees what git tracks).
+  2. Delete any version.json reported as not generated, or add its leaf to versions/pathfilters.json.
+  3. pwsh versions/Update-PathFilters.ps1
+  4. Commit versions/pathfilters.json together with the changed versions/**/version.json files and push.
+Details in versions/README.md.
+"@ -ForegroundColor Yellow
         exit 1
     }
 

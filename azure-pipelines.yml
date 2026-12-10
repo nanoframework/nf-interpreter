@@ -72,6 +72,8 @@ jobs:
 
       - template: azure-pipelines-templates/set-build-number.yml
 
+      - template: azure-pipelines-templates/check-version-path-filters.yml
+
       # get commit message
       - powershell: |
           git config --global user.email "nfbot"
@@ -334,21 +336,6 @@ jobs:
         name: TargetsToBuild
         displayName: Get targets to build
 
-      - task: PowerShell@2
-        displayName: Check version path filters are up to date
-        condition: >-
-          and(
-            succeeded(),
-            ne(variables['System.PullRequest.PullRequestId'], ''),
-            ne(variables['BuildOptions.SKIP_BUILD'], 'true')
-          )
-        inputs:
-          targetType: "inline"
-          pwsh: true
-          script: ./versions/Update-PathFilters.ps1 -Check
-          errorActionPreference: "stop"
-          failOnStderr: false
-
       - task: DotNetCoreCLI@2
         condition: eq( variables['StartReleaseCandidate'], true )
         displayName: Install NBGV tool
@@ -448,25 +435,27 @@ jobs:
   # STM32
   - job: Build_STM32_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
+            or(
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true')
+            ),
+            or(
+              ne(variables['RequiredBuildFlag'], 'BUILD_CHIBIOS'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true')
+            )
           ),
-          or(
-            ne(variables['RequiredBuildFlag'], 'BUILD_CHIBIOS'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], 'true')
-          )
-        ),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_CHIBIOS__'], 'true')
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_CHIBIOS__'], 'true')
+            )
           )
         )
       )
@@ -543,21 +532,23 @@ jobs:
   # ChibiOS RP targets
   - job: Build_ChibiOS_RP_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], true ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], true),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], true)
-          )
-        ),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_CHIBIOS__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], true ),
+            or(
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ALL'], true),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CHIBIOS'], true)
+            )
+          ),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_CHIBIOS__'], 'true')
+            )
           )
         )
       )
@@ -618,25 +609,27 @@ jobs:
   # ESP32 targets
   - job: Build_ESP32_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
+            or(
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true')
+            ),
+            or(
+              ne(variables['RequiredBuildFlag'], 'BUILD_ESP32'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true')
+            )
           ),
-          or(
-            ne(variables['RequiredBuildFlag'], 'BUILD_ESP32'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_ESP32'], 'true')
-          )
-        ),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_ESP32__'], 'true')
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_ESP32__'], 'true')
+            )
           )
         )
       )
@@ -811,21 +804,23 @@ jobs:
   # NXP
   - job: Build_NXP_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_FREERTOS'], 'true')
-          )
-        ),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_NXP__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
+            or(
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_FREERTOS'], 'true')
+            )
+          ),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_NXP__'], 'true')
+            )
           )
         )
       )
@@ -874,23 +869,25 @@ jobs:
   # TI SimpleLink
   - job: Build_TI_SimpleLink_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_TI'], 'true')
-          )
-        ),
-        and(
-            eq(variables['Build.Reason'], 'Manual'),
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
             or(
-              eq(variables['BUILD_ALL__'], 'true'),
-              eq(variables['BUILD_TI__'], 'true')
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_TI'], 'true')
             )
-        )    
+          ),
+          and(
+              eq(variables['Build.Reason'], 'Manual'),
+              or(
+                eq(variables['BUILD_ALL__'], 'true'),
+                eq(variables['BUILD_TI__'], 'true')
+              )
+          )    
+        )
       )
 
     dependsOn:
@@ -958,21 +955,23 @@ jobs:
   # ThreadX
   - job: Build_ThreadX_targets
     condition: >-
-      or(
-        and(
-          succeeded('Build_Pre_Checks'),
-          succeeded('Check_Code_Style'),
-          ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
-          or(
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
-            eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_THREADX'], 'true')
-          )
-        ),
-        and(
-          eq(variables['Build.Reason'], 'Manual'),
-          or(
-            eq(variables['BUILD_ALL__'], 'true'),
-            eq(variables['BUILD_THREADX__'], 'true')
+      and(
+        succeeded('Build_Pre_Checks'),
+        or(
+          and(
+            succeeded('Check_Code_Style'),
+            ne( dependencies.Build_Pre_Checks.outputs['BuildOptions.SKIP_BUILD'], 'true' ),
+            or(
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_CORE'], 'true'),
+              eq(dependencies.Build_Pre_Checks.outputs['TargetsToBuild.BUILD_THREADX'], 'true')
+            )
+          ),
+          and(
+            eq(variables['Build.Reason'], 'Manual'),
+            or(
+              eq(variables['BUILD_ALL__'], 'true'),
+              eq(variables['BUILD_THREADX__'], 'true')
+            )
           )
         )
       )
@@ -1826,6 +1825,7 @@ jobs:
   # report build failure to Discord
   - job: Report_Build_Failure
     dependsOn:
+      - Build_Pre_Checks
       - Build_STM32_targets
       - Build_ChibiOS_RP_targets
       - Build_ESP32_targets
@@ -1840,6 +1840,7 @@ jobs:
       and(
         ne( dependencies.Check_Code_Style.outputs['Check_Code_Style.CODE_STYLE_CHECK_FAILED'], 'true'),
         or(
+          failed('Build_Pre_Checks'),
           failed('Build_STM32_targets'),
           failed('Build_ChibiOS_RP_targets'),
           failed('Build_ESP32_targets'),
