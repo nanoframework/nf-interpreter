@@ -516,7 +516,7 @@ macro(nf_setup_mcuboot_partition_tables_generator)
         add_custom_command( TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
             COMMAND ${gen_partition_table} 
             --flash-size 4MB 
-            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_4mb.csv
+            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_mcuboot_4mb.csv
             ${CMAKE_BINARY_DIR}/mcuboot_partitions_4mb.bin
             COMMENT "Generate MCUboot partition table for 4MB flash" )
 
@@ -533,14 +533,14 @@ macro(nf_setup_mcuboot_partition_tables_generator)
         add_custom_command( TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
             COMMAND ${gen_partition_table} 
             --flash-size 8MB 
-            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_8mb.csv
+            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_mcuboot_8mb.csv
             ${CMAKE_BINARY_DIR}/mcuboot_partitions_8mb.bin
             COMMENT "Generate MCUboot partition table for 8MB flash" )
 
         add_custom_command( TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
             COMMAND ${gen_partition_table} 
             --flash-size 16MB 
-            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_16mb.csv
+            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_mcuboot_16mb.csv
             ${CMAKE_BINARY_DIR}/mcuboot_partitions_16mb.bin
             COMMENT "Generate MCUboot partition table for 16MB flash" )
 
@@ -552,7 +552,7 @@ macro(nf_setup_mcuboot_partition_tables_generator)
         add_custom_command( TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
             COMMAND ${gen_partition_table} 
             --flash-size 32MB 
-            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_32mb.csv
+            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/${TARGET_SERIES_SHORT}/partitions_nanoclr_mcuboot_32mb.csv
             ${CMAKE_BINARY_DIR}/mcuboot_partitions_32mb.bin
             COMMENT "Generate MCUboot partition table for 32MB flash" )
 
@@ -565,7 +565,7 @@ macro(nf_setup_mcuboot_partition_tables_generator)
         add_custom_command( TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
             COMMAND ${gen_partition_table}  
             --flash-size 2MB 
-            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/esp32/partitions_nanoclr_2mb.csv
+            ${CMAKE_SOURCE_DIR}/targets/ESP32/_IDF/esp32/partitions_nanoclr_mcuboot_2mb.csv
             ${CMAKE_BINARY_DIR}/mcuboot_partitions_2mb.bin
             COMMENT "Generate MCUboot partition table for 2MB flash" )
 

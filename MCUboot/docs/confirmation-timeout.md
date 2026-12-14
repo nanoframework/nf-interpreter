@@ -73,6 +73,8 @@ on the restored image, so this can't loop.
 ```c
 bool nf_mcuboot_confirm_timer_start(uint32_t seconds); // one-shot, resets the CPU on expiry
 void nf_mcuboot_confirm_timer_stop(void);              // thread context only
+void nf_mcuboot_confirm_lock(void);                    // serialize arm, cancel and confirm
+void nf_mcuboot_confirm_unlock(void);
 ```
 
 Weak defaults in `MCUboot_StartupPolicy.c` return `false` / do nothing, so on a platform without

@@ -13,7 +13,7 @@
 // Upgrade strategy: MCUBOOT_SWAP_USING_MOVE (set in mcuboot_esp32_config.h).
 //
 // The partition labels used here correspond to the nanoFramework MCUboot partition
-// CSV files at targets/ESP32/_IDF/<variant>/partitions_nanoclr_*.csv:
+// CSV files at targets/ESP32/_IDF/<variant>/partitions_nanoclr_mcuboot_*.csv:
 //   "clr_0"     → FLASH_AREA_IMAGE_0_PRIMARY   (nanoCLR primary)
 //   "clr_1"     → FLASH_AREA_IMAGE_0_SECONDARY (nanoCLR secondary)
 //   "deploy_0"  → FLASH_AREA_IMAGE_1_PRIMARY   (deployment primary)

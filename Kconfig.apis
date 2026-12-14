@@ -109,6 +109,7 @@ config API_NANOFRAMEWORK_ESPNOW
 
 config API_NANOFRAMEWORK_RUNTIME_INFIELDUPDATE
     bool "nanoFramework.Runtime.InFieldUpdate"
+    depends on NF_FEATURE_HAS_MCUBOOT
     default n
 
 config API_NANOFRAMEWORK_NETWORKING_THREAD

@@ -14,6 +14,18 @@
 // allocated only while armed
 static virtual_timer_t *s_confirmTimer = NULL;
 
+static MUTEX_DECL(s_confirmLock);
+
+void nf_mcuboot_confirm_lock(void)
+{
+    chMtxLock(&s_confirmLock);
+}
+
+void nf_mcuboot_confirm_unlock(void)
+{
+    chMtxUnlock(&s_confirmLock);
+}
+
 static void ConfirmTimerExpired(virtual_timer_t *vtp, void *arg)
 {
     (void)vtp;
