@@ -34,6 +34,7 @@ list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/P
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/RTCv2)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SPIv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/UARTv1)
+list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SYSTICKv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/TIMERv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/USBv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/WDGv1)
@@ -161,6 +162,7 @@ foreach(SRC_FILE ${CHIBIOS_HAL_SRCS})
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/PWMv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/RTCv2
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SPIv1
+            ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SYSTICKv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/TIMERv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/UARTv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/USBv1
