@@ -109,27 +109,44 @@ static void stop_deploy_watchdog(void)
     }
 }
 
+__attribute__((weak)) void nf_mcuboot_confirm_lock(void)
+{
+}
+
+__attribute__((weak)) void nf_mcuboot_confirm_unlock(void)
+{
+}
+
 bool nf_mcuboot_deploy_watchdog_arm(uint32_t seconds)
 {
-    if (s_deploy_watchdog_settled || seconds == 0 || !nf_mcuboot_deploy_needs_confirmation())
+    bool armed = false;
+
+    nf_mcuboot_confirm_lock();
+
+    if (!s_deploy_watchdog_settled && seconds != 0 && nf_mcuboot_deploy_needs_confirmation())
     {
-        return false;
+        s_deploy_watchdog_settled = true;
+        s_deploy_watchdog_seconds = seconds;
+        s_deploy_watchdog_running = nf_mcuboot_confirm_timer_start(seconds);
+        armed = s_deploy_watchdog_running;
     }
 
-    s_deploy_watchdog_settled = true;
-    s_deploy_watchdog_seconds = seconds;
-    s_deploy_watchdog_running = nf_mcuboot_confirm_timer_start(seconds);
+    nf_mcuboot_confirm_unlock();
 
-    return s_deploy_watchdog_running;
+    return armed;
 }
 
 void nf_mcuboot_deploy_watchdog_cancel(void)
 {
+    nf_mcuboot_confirm_lock();
+
     s_deploy_watchdog_settled = true;
     stop_deploy_watchdog();
+
+    nf_mcuboot_confirm_unlock();
 }
 
-nf_mcuboot_error_t nf_mcuboot_deploy_ok(void)
+static nf_mcuboot_error_t confirm_deploy(void)
 {
     bool wasRunning = s_deploy_watchdog_running;
     struct boot_swap_state state;
@@ -169,6 +186,17 @@ nf_mcuboot_error_t nf_mcuboot_deploy_ok(void)
             result = nf_mcuboot_confirm_image(NF_MCUBOOT_IMAGE_CLR);
         }
     }
+
+    return result;
+}
+
+nf_mcuboot_error_t nf_mcuboot_deploy_ok(void)
+{
+    nf_mcuboot_confirm_lock();
+
+    nf_mcuboot_error_t result = confirm_deploy();
+
+    nf_mcuboot_confirm_unlock();
 
     return result;
 }

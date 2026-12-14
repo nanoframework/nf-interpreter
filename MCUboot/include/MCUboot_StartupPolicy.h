@@ -91,6 +91,14 @@ extern "C"
      */
     void nf_mcuboot_confirm_timer_stop(void);
 
+    /**
+     * @brief Platform hooks: serialize arm, cancel and confirm, which run on different threads.
+     *
+     * Weak defaults do nothing. Held across flash writes, so it must be a blocking lock.
+     */
+    void nf_mcuboot_confirm_lock(void);
+    void nf_mcuboot_confirm_unlock(void);
+
 #endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
 
 #ifdef __cplusplus
