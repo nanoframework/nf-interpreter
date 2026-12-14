@@ -1,0 +1,276 @@
+#
+# Copyright (c) .NET Foundation and Contributors
+# See LICENSE file in the project root for full license information.
+#
+
+menu "MCUboot"
+
+config NF_FEATURE_HAS_MCUBOOT
+    bool "Enable MCUboot bootloader integration"
+    default n
+    depends on !NF_TARGET_HAS_NANOBOOTER
+    help
+        Enable MCUboot as the bootloader for this target. MCUboot and
+        nanoBooter are mutually exclusive — only one bootloader may be
+        active at a time. Enabling this option is only possible when
+        NF_TARGET_HAS_NANOBOOTER is disabled.
+
+        MCUboot provides signed-image verification and In-Field Update
+        (IFU) with rollback support. When enabled, the firmware is built
+        with MCUboot image headers and the flash area backend is wired to
+        the MCUboot porting layer.
+
+choice NF_MCUBOOT_UPGRADE_STRATEGY
+    prompt "Upgrade strategy"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default NF_MCUBOOT_SWAP_USING_MOVE
+    help
+        Selects the MCUboot image upgrade algorithm. Exactly one strategy must
+        be chosen per target. The correct choice depends on whether the secondary
+        slot resides in internal or external flash.
+
+config NF_MCUBOOT_SWAP_USING_OFFSET
+    bool "Swap using offset"
+    help
+        Primary slot is in internal flash; secondary slot is on external storage
+        (QSPI flash, SD card, or USB MSD). MCUboot copies the new image sector
+        by sector from secondary to primary using the offset variant, which does
+        not require a separate scratch partition. Recommended for STM32 targets.
+
+config NF_MCUBOOT_SWAP_USING_MOVE
+    bool "Swap using move"
+    help
+        Both slots reside in internal flash. MCUboot moves sectors without a
+        dedicated scratch partition (slot sizes must be equal and aligned).
+        Recommended for ESP32 targets.
+
+config NF_MCUBOOT_OVERWRITE_ONLY
+    bool "Overwrite only (no rollback)"
+    help
+        The new image overwrites the primary slot directly. No rollback is
+        possible after a successful upgrade. Use only on targets with no
+        secondary storage.
+
+endchoice # NF_MCUBOOT_UPGRADE_STRATEGY
+
+config NF_MCUBOOT_IMAGE_NUMBER
+    int "Number of managed images"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    range 1 2
+    default 2
+    help
+        Number of independently managed MCUboot images.
+        2 (default): Image 0 = nanoCLR firmware, Image 1 = deployment area.
+        Both images can be upgraded and rolled back independently.
+
+config NF_MCUBOOT_BOOTSTRAP
+    bool "Adopt a valid secondary image when the primary slot is empty"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default y
+    help
+        Allow MCUboot to install the secondary slot image into an erased or
+        otherwise invalid primary slot, without requiring a pending marker in
+        the secondary slot trailer.
+
+        This is what makes a blank device bootable: after a full flash erase,
+        an image uploaded to the secondary slot (via serial recovery or JTAG)
+        is adopted on the next reset.
+
+        The option is inert once the primary slot holds a valid image, so it
+        does not interfere with the normal test/confirm/revert upgrade flow.
+
+        Disable only for production images that must never boot an unsolicited
+        secondary image.
+
+config NF_MCUBOOT_VALIDATE_PRIMARY_SLOT
+    bool "Validate the primary slot signature on every boot"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default y if NF_BUILD_RTM
+    default n
+    help
+        Defines MCUBOOT_VALIDATE_PRIMARY_SLOT: MCUboot re-validates the hash
+        and signature of the image in each primary slot on every boot, in
+        addition to the validation performed on the secondary slot before an
+        upgrade.
+
+        Enabled by default on RTM builds. Debug builds default to disabled
+        because the Wire Protocol writes raw assemblies into the deployment
+        primary slot (deploy_0) without a MCUboot image header, and validating
+        that slot would reject them.
+
+        Note that this option also changes MCUboot's swap status assertions
+        (BOOT_STATUS_ASSERT) from a hard assert into a failure counter.
+
+        Exposed as a separate option so the two behaviours can be tested
+        independently of the build flavour.
+
+config NF_MCUBOOT_SERIAL_RECOVERY
+    bool "Enable serial recovery mode"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default n
+    help
+        Enable MCUboot serial recovery (SMP/mcumgr over ChibiOS stream). When
+        triggered at boot by asserting the board's recovery GPIO, MCUboot enters
+        a receive loop that accepts new images via the mcumgr image upload command
+        (group 1, cmd 1) over UART or USB CDC.
+
+        The transport channel is board-specific: USB CDC boards return &SDU1
+        from mcuboot_serial_get_channel(); UART boards return &SD1 (or similar).
+        The image upload group is always compiled in; the image-state group is
+        controlled by NF_MCUBOOT_SERIAL_IMG_STATE and the slot-info group is
+        disabled to minimise flash usage.
+
+        Also always available with serial recovery: OS echo, reset and MCUmgr
+        parameters (reports NF_MCUBOOT_SERIAL_MAX_RECEIVE_SIZE as buf_size), and
+        the nanoFramework group (64) device-info command, which reports the
+        target name, platform and bootloader versions.
+
+config NF_MCUBOOT_SERIAL_IMG_STATE
+    bool "Enable the SMP image-state group"
+    depends on NF_MCUBOOT_SERIAL_RECOVERY
+    default n
+    help
+        Enable the mcumgr image-state write command (group 1, cmd 0, write).
+
+config NF_MCUBOOT_SERIAL_DETECT_DELAY_MS
+    int "Serial recovery detect delay (ms)"
+    depends on NF_MCUBOOT_SERIAL_RECOVERY
+    default 100
+    range 1 5000
+    help
+        Time in milliseconds to wait after reset before sampling the recovery
+        GPIO. This provides hardware debounce for the detect pin. The default
+        100 ms is sufficient for most push-buttons.
+
+config NF_MCUBOOT_SERIAL_MAX_RECEIVE_SIZE
+    int "Serial recovery SMP receive buffer size (bytes)"
+    depends on NF_MCUBOOT_SERIAL_RECOVERY
+    default 2048
+    range 512 8192
+    help
+        Size of the largest SMP frame the serial recovery can reassemble.
+        It is reported to clients as buf_size by the MCUmgr parameters command
+        and so sets the upload chunk size they use: larger values mean fewer
+        round-trips and faster uploads. Costs about twice this value in RAM
+        (boot_serial's static input and decode buffers).
+
+choice NF_MCUBOOT_LOG_LEVEL
+    prompt "Log level"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default NF_MCUBOOT_LOG_LEVEL_OFF
+    help
+        Verbosity of MCUboot bootloader log output. Each level includes all
+        higher-priority levels (e.g. INFO includes ERROR and WARNING).
+
+        The log backend is the board-supplied nf_mcuboot_log_write() function.
+        The weak default is a no-op; boards that want output override it in
+        their MCUboot BSP file (e.g. to route messages via chprintf to UART or
+        USB CDC).
+
+        Select OFF for production builds to minimise flash usage.
+
+config NF_MCUBOOT_LOG_LEVEL_OFF
+    bool "Off"
+    help
+        No logging output. All BOOT_LOG_* calls compile to nothing.
+
+config NF_MCUBOOT_LOG_LEVEL_ERROR
+    bool "Error"
+    help
+        BOOT_LOG_ERR() messages only.
+
+config NF_MCUBOOT_LOG_LEVEL_WARNING
+    bool "Warning"
+    help
+        BOOT_LOG_ERR() and BOOT_LOG_WRN() messages.
+
+config NF_MCUBOOT_LOG_LEVEL_INFO
+    bool "Info"
+    help
+        BOOT_LOG_ERR(), BOOT_LOG_WRN(), and BOOT_LOG_INF() messages.
+
+config NF_MCUBOOT_LOG_LEVEL_DEBUG
+    bool "Debug"
+    help
+        All BOOT_LOG_* messages, including BOOT_LOG_DBG().
+
+endchoice # NF_MCUBOOT_LOG_LEVEL
+
+config NF_MCUBOOT_HEADER_SIZE
+    hex "MCUboot image header size (bytes)"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default 0x200
+    help
+        Size in bytes reserved for the MCUboot image header at the start of
+        each firmware slot. This value must match both the flash layout
+        (reserved header area) and the mcusign sign --header-size argument.
+        0x200 (512 bytes) is the standard value for all current nanoFramework
+        targets. Override only if a specific target's flash layout requires a
+        different alignment.
+
+config NF_FEATURE_MCUBOOT_HAS_SDCARD
+    bool "Import update images from an SD card in MCUboot"
+    depends on NF_FEATURE_HAS_MCUBOOT && NF_FEATURE_HAS_SDCARD
+    default n
+    help
+        Include the ChibiOS SDC driver and FatFs library in the MCUboot
+        bootloader build. The SD card stays the regular storage volume the
+        application sees through the file system; at boot, before deciding
+        what to run, MCUboot mounts it and looks in its root directory for
+        update files: nanoCLR-*.bin (image 0) and
+        nanoDeployment-*.bin (image 1). The newest valid one per image
+        is copied into the secondary slot, marked pending for a test swap and
+        tagged as consumed by this device in a sidecar file (<file>.used), so
+        the same card can update other devices. The target's existing ffconf.h
+        is reused so that the same FatFs configuration applies to both the
+        bootloader and the nanoCLR runtime.
+
+config NF_FEATURE_MCUBOOT_HAS_USB_MSD
+    bool "Import update images from a USB mass storage device in MCUboot"
+    depends on NF_FEATURE_HAS_MCUBOOT && NF_FEATURE_HAS_USB_MSD
+    default n
+    help
+        Include the ChibiOS-Contrib USB host stack (MSD class driver) and
+        FatFs library in the MCUboot bootloader build. The USB stick stays the
+        regular storage volume the application sees through the file system;
+        at boot MCUboot enumerates it and imports update files from it into
+        the secondary slot, exactly as described for
+        NF_FEATURE_MCUBOOT_HAS_SDCARD. When both media are enabled the board
+        decides the sweep order. Adds roughly 12 kB to the bootloader; check
+        it still fits the bootloader partition.
+
+config NF_FEATURE_MCUBOOT_HEARTBEAT
+    bool "Blink the user LED while MCUboot runs"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default y
+    help
+        Start a low-priority thread that blinks the board's user LED for as long as
+        the bootloader is running, so a long operation - a full image swap can take
+        tens of seconds - is visibly distinct from a hang. The cadence is faster
+        while in serial recovery.
+
+        Boards supply the LED toggle; one with no suitable LED gets a no-op and
+        simply does not blink. Disable to reclaim the (small) code size on targets
+        with a tight bootloader slot.
+
+        Note the LED cannot blink while an erase or program stalls the flash bank
+        the bootloader executes from - expect a pause of a couple of seconds per
+        sector during a swap.
+
+config NF_MCUBOOT_LOGICAL_SECTOR_SIZE
+    hex "MCUboot size of a logical sector"
+    depends on NF_FEATURE_HAS_MCUBOOT
+    default 0x0
+    help
+        Set to 0x0 to use hardware sectors. Any other value here should be aligned to hardware
+        sectors in size and alignment, and must be a power of two. A build time assertion
+        rejects sizes that are not, as offsets are rounded by masking rather than by division.
+
+config NF_MCUBOOT_VERIFY_LOGICAL_SECTORS
+	bool "Validate logical sector layout"
+	depends on NF_MCUBOOT_LOGICAL_SECTOR_SIZE != 0x0
+	help
+	  Validation of logical sector size against hardware constraints. Should be used to
+	  validate compile-time configuration against run-time system.
+
+endmenu # MCUboot

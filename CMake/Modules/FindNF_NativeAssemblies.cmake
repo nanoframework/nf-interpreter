@@ -13,6 +13,7 @@ option(API_nanoFramework.Device.Can                     "option for nanoFramewor
 option(API_nanoFramework.Device.OneWire                 "option for nanoFramework.Device.OneWire")
 option(API_nanoFramework.Networking.Sntp                "option for nanoFramework.Networking.Sntp")
 option(API_nanoFramework.Runtime.Events                 "option for nanoFramework.Runtime.Events API")
+option(API_nanoFramework.Runtime.InFieldUpdate          "option for nanoFramework.Runtime.InFieldUpdate API")
 option(API_nanoFramework.ResourceManager                "option for nanoFramework.ResourceManager")
 option(API_nanoFramework.System.Collections             "option for nanoFramework.System.Collections")
 option(API_nanoFramework.System.Text                    "option for nanoFramework.System.Text")
@@ -398,6 +399,14 @@ if(API_nanoFramework.Runtime.Events)
 
 endif()
 
+# nanoFramework.Runtime.InFieldUpdate
+if(API_nanoFramework.Runtime.InFieldUpdate AND NF_FEATURE_HAS_MCUBOOT)
+    ##### API name here (doted name)
+    PerformSettingsForApiEntry("nanoFramework.Runtime.InFieldUpdate")
+elseif(NF_FEATURE_HAS_MCUBOOT AND NOT API_nanoFramework.Runtime.InFieldUpdate)
+    message(WARNING "NF_FEATURE_HAS_MCUBOOT is enabled for this target but API_nanoFramework.Runtime.InFieldUpdate is not. Managed code will have no way to query or control In-Field Update state on this target. Enable API_nanoFramework.Runtime.InFieldUpdate to include it.")
+endif()
+
 # System.IO.FileSystem
 if(API_System.IO.FileSystem)
     ##### API name here (doted name)
@@ -527,6 +536,40 @@ set(NF_NativeAssemblies_JSON "{}")
 string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "schemaVersion" "1")
 string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "target" "\"${_manifestTarget}\"")
 string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "nanoCLRVersion" "\"${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}.${NANOCLR_VERSION_REVISION}\"")
+
+set(NF_BOOTLOADER_MIN_VERSION "" CACHE STRING "Oldest bootloader (nanoBooter or nanoMCUboot) this nanoCLR works with, as major.minor.build.revision. Empty means no known lower bound.")
+
+set(_manifestBootloader "{}")
+
+if(NF_FEATURE_HAS_MCUBOOT)
+    set(_manifestBootloaderKind "nanoMCUboot")
+    set(_manifestBootloaderVersion "${NANOMCUBOOT_VERSION_MAJOR}.${NANOMCUBOOT_VERSION_MINOR}.${NANOMCUBOOT_VERSION_BUILD}.${NANOMCUBOOT_VERSION_REVISION}")
+elseif(NF_TARGET_HAS_NANOBOOTER)
+    set(_manifestBootloaderKind "nanoBooter")
+    set(_manifestBootloaderVersion "${NANOBOOTER_VERSION_MAJOR}.${NANOBOOTER_VERSION_MINOR}.${NANOBOOTER_VERSION_BUILD}.${NANOBOOTER_VERSION_REVISION}")
+else()
+    set(_manifestBootloaderKind "none")
+endif()
+
+string(JSON _manifestBootloader SET "${_manifestBootloader}" "kind" "\"${_manifestBootloaderKind}\"")
+
+if(NOT _manifestBootloaderKind STREQUAL "none")
+    string(JSON _manifestBootloader SET "${_manifestBootloader}" "version" "\"${_manifestBootloaderVersion}\"")
+
+    if(NF_BOOTLOADER_MIN_VERSION)
+        if(NOT NF_BOOTLOADER_MIN_VERSION MATCHES "^[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+$")
+            message(FATAL_ERROR "
+
+NF_BOOTLOADER_MIN_VERSION '${NF_BOOTLOADER_MIN_VERSION}' is invalid. Expected format is major.minor.build.revision.
+
+")
+        endif()
+
+        string(JSON _manifestBootloader SET "${_manifestBootloader}" "minVersion" "\"${NF_BOOTLOADER_MIN_VERSION}\"")
+    endif()
+endif()
+
+string(JSON NF_NativeAssemblies_JSON SET "${NF_NativeAssemblies_JSON}" "bootloader" "${_manifestBootloader}")
 
 set(_manifestAssemblies "[]")
 set(_manifestIndex 0)

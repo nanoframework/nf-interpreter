@@ -1,0 +1,12 @@
+# Copyright (c) .NET Foundation and Contributors
+# See LICENSE file in the project root for full license information.
+
+steps:
+  - task: PowerShell@2
+    displayName: Check version path filters are up to date
+    inputs:
+      targetType: "inline"
+      pwsh: true
+      script: ./versions/Update-PathFilters.ps1 -Check
+      errorActionPreference: "stop"
+      failOnStderr: false

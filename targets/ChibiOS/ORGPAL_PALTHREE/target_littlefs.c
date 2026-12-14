@@ -37,55 +37,19 @@ int32_t lfs_outputBufferSize = LFS_CACHE_SIZE;
 
 #ifdef LFS_SPI1
 
-static const SPIConfig spiConfig = {
-    .circular = false,
-    .slave = false,
-    .data_cb = NULL,
-    .error_cb = NULL,
-    // CPHA=0, CPOL=0, MSb first
-    .cr1 = 0U, // SPI_CR1_CPOL | SPI_CR1_BR_0,
-    // transfer length to 8bit
-    .cr2 = SPI_CR2_DS_2 | SPI_CR2_DS_1 | SPI_CR2_DS_0};
-
-#if CACHE_LINE_SIZE > 0
-CC_ALIGN_DATA(CACHE_LINE_SIZE)
-uint8_t dataBuffer_0[CACHE_SIZE_ALIGN(uint8_t, AT25SF641_PAGE_SIZE)] __attribute__((section(".nocache")));
-#else
-uint8_t dataBuffer_0[AT25SF641_PAGE_SIZE];
-#endif
 
 #ifdef DEBUG
-#if CACHE_LINE_SIZE > 0
-CC_ALIGN_DATA(CACHE_LINE_SIZE)
-uint8_t tempBuffer[CACHE_SIZE_ALIGN(uint8_t, AT25SF641_PAGE_SIZE)] __attribute__((section(".nocache")));
-#else
 uint8_t tempBuffer[AT25SF641_PAGE_SIZE];
 #endif
-#endif
-
-///////////////
-// Definitions
-#define CS_SELECT   palClearPad(PAL_PORT(LINE_FLASH_SPI1_CS), PAL_PAD(LINE_FLASH_SPI1_CS))
-#define CS_UNSELECT palSetPad(PAL_PORT(LINE_FLASH_SPI1_CS), PAL_PAD(LINE_FLASH_SPI1_CS))
-
-///////////////
-// declarations
-static bool SPI_Erase_Block(uint32_t addr, bool largeBlock);
-static bool SPI_Read(uint8_t *pData, uint32_t readAddr, uint32_t size);
-static bool SPI_Write(const uint8_t *pData, uint32_t writeAddr, uint32_t size);
-static bool SPI_WaitOnBusy();
-static bool SPI_Check(msg_t result);
-
-extern uint32_t HAL_GetTick(void);
 
 // target specific implementation of hal_lfs_erase
 int32_t hal_lfs_erase_0(const struct lfs_config *c, lfs_block_t block)
 {
     Watchdog_Reset();
 
-    uint32_t addr = block * c->block_size;
+    uint32_t addr = LFS0_BASE_OFFSET + (block * c->block_size);
 
-    if (!SPI_Erase_Block(addr, false))
+    if (!AT25SF641_Erase(addr, false))
     {
         return LFS_ERR_IO;
     }
@@ -96,9 +60,9 @@ int32_t hal_lfs_erase_0(const struct lfs_config *c, lfs_block_t block)
 // target specific implementation of hal_lfs_read
 int32_t hal_lfs_read_0(const struct lfs_config *c, lfs_block_t block, lfs_off_t off, void *buffer, lfs_size_t size)
 {
-    uint32_t addr = block * c->block_size + off;
+    uint32_t addr = LFS0_BASE_OFFSET + (block * c->block_size) + off;
 
-    if (!SPI_Read(buffer, addr, size))
+    if (!AT25SF641_Read(buffer, addr, size))
     {
         return LFS_ERR_IO;
     }
@@ -114,9 +78,9 @@ int32_t hal_lfs_prog_0(
     const void *buffer,
     lfs_size_t size)
 {
-    uint32_t addr = block * c->block_size + off;
+    uint32_t addr = LFS0_BASE_OFFSET + (block * c->block_size) + off;
 
-    if (!SPI_Write(buffer, addr, size))
+    if (!AT25SF641_Write(buffer, addr, size))
     {
         return LFS_ERR_IO;
     }
@@ -126,7 +90,7 @@ int32_t hal_lfs_prog_0(
     memset(tempBuffer, 0xBB, size);
 
     // read back and compare
-    SPI_Read(tempBuffer, addr, size);
+    AT25SF641_Read(tempBuffer, addr, size);
     ASSERT(memcmp(buffer, tempBuffer, size) == 0);
 
 #endif
@@ -135,223 +99,18 @@ int32_t hal_lfs_prog_0(
 }
 
 // target specific implementation of chip erase
+// only erases the FS0 region (from LFS0_BASE_OFFSET onward), not the whole chip,
+// since the space before it belongs to the MCUboot secondary slots
 bool hal_lfs_erase_chip_0()
 {
-    // need to do this one one block at a time to avoid watchdog reset
-    for (uint32_t i = 0; i < AT25SF641_FLASH_SIZE / AT25SF641_SECTOR_SIZE; i++)
+    for (uint32_t i = 0; i < LFS0_BLOCK_COUNT; i++)
     {
-        if (!SPI_Erase_Block(i * AT25SF641_SECTOR_SIZE, true))
-        {
-            return false;
-        }
-
-        // reset watchdog
         Watchdog_Reset();
-    }
 
-    return true;
-}
-
-// Checks the result of an SPI transfer
-// On failure (DMA error) unselects the flash and resets the SPI driver so it can be used again
-static bool SPI_Check(msg_t result)
-{
-    if (result == MSG_OK)
-    {
-        return true;
-    }
-
-    CS_UNSELECT;
-
-    (void)spiStopTransfer(&SPID1, NULL);
-    spiStop(&SPID1);
-    spiStart(&SPID1, &spiConfig);
-
-    return false;
-}
-
-static bool SPI_WaitOnBusy()
-{
-    uint32_t tickstart = HAL_GetTick();
-
-    // clear read buffer
-    memset(dataBuffer_0, 0xFF, 1);
-
-    dataBuffer_0[0] = READ_STATUS_REG1_CMD;
-    cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-    CS_SELECT;
-
-    // send read status register 1
-    if (!SPI_Check(spiSend(&SPID1, 1, dataBuffer_0)))
-    {
-        return false;
-    }
-
-    while (true)
-    {
-        // read register value
-        if (!SPI_Check(spiReceive(&SPID1, 1, dataBuffer_0)))
+        if (!AT25SF641_Erase(LFS0_BASE_OFFSET + (i * AT25SF641_SUBSECTOR_SIZE), false))
         {
             return false;
         }
-
-        cacheBufferInvalidate(dataBuffer_0, sizeof(dataBuffer_0));
-
-        if (!(dataBuffer_0[0] & AT25SF641_SR_BUSY))
-        {
-            // BuSY bit is cleared
-            break;
-        }
-
-        if ((HAL_GetTick() - tickstart) > HAL_SPI_TIMEOUT_DEFAULT_VALUE)
-        {
-            // operation timeout
-
-            // unselect SPI
-            CS_UNSELECT;
-
-            return false;
-        }
-    }
-
-    CS_UNSELECT;
-
-    return true;
-}
-
-static bool SPI_Erase_Block(uint32_t addr, bool largeBlock)
-{
-    // send write enable
-    dataBuffer_0[0] = WRITE_ENABLE_CMD;
-    cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-    CS_SELECT;
-    if (!SPI_Check(spiSend(&SPID1, 1, dataBuffer_0)))
-    {
-        return false;
-    }
-    CS_UNSELECT;
-
-    // send block erase
-    dataBuffer_0[0] = largeBlock ? BLOCK_ERASE_CMD : SECTOR_ERASE_CMD;
-    dataBuffer_0[1] = (uint8_t)(addr >> 16);
-    dataBuffer_0[2] = (uint8_t)(addr >> 8);
-    dataBuffer_0[3] = (uint8_t)addr;
-
-    // // flush DMA buffer to ensure cache coherency
-    // // (only required for Cortex-M7)
-    // cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-    CS_SELECT;
-    if (!SPI_Check(spiSend(&SPID1, 4, dataBuffer_0)))
-    {
-        return false;
-    }
-    CS_UNSELECT;
-
-    // wait for erase operation to complete
-    return SPI_WaitOnBusy();
-}
-
-static bool SPI_Read(uint8_t *pData, uint32_t readAddr, uint32_t size)
-{
-    // send read page command
-    dataBuffer_0[0] = READ_CMD;
-    dataBuffer_0[1] = (uint8_t)(readAddr >> 16);
-    dataBuffer_0[2] = (uint8_t)(readAddr >> 8);
-    dataBuffer_0[3] = (uint8_t)readAddr;
-
-    // // flush DMA buffer to ensure cache coherency
-    // // (only required for Cortex-M7)
-    // cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-    CS_SELECT;
-    if (!SPI_Check(spiSend(&SPID1, 4, dataBuffer_0)))
-    {
-        return false;
-    }
-
-    // clear read buffer
-    memset(dataBuffer_0, 0xDD, size);
-
-    if (!SPI_Check(spiReceive(&SPID1, size, dataBuffer_0)))
-    {
-        return false;
-    }
-    CS_UNSELECT;
-
-    // invalidate cache
-    // (only required for Cortex-M7)
-    cacheBufferInvalidate(dataBuffer_0, sizeof(dataBuffer_0));
-
-    // copy to pointer
-    memcpy(pData, dataBuffer_0, size);
-
-    return true;
-}
-
-static bool SPI_Write(const uint8_t *pData, uint32_t writeAddr, uint32_t size)
-{
-    uint32_t writeSize;
-    uint32_t address = writeAddr;
-
-    // perform paged program
-    while (size > 0)
-    {
-        // send write enable
-        dataBuffer_0[0] = WRITE_ENABLE_CMD;
-        cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-        CS_SELECT;
-        if (!SPI_Check(spiSend(&SPID1, 1, dataBuffer_0)))
-        {
-            return false;
-        }
-        CS_UNSELECT;
-
-        // calculate write size
-        writeSize = __builtin_fmin(AT25SF641_PAGE_SIZE - (address % AT25SF641_PAGE_SIZE), size);
-
-        // send write page
-        dataBuffer_0[0] = PAGE_PROG_CMD;
-        dataBuffer_0[1] = (uint8_t)(address >> 16);
-        dataBuffer_0[2] = (uint8_t)(address >> 8);
-        // adjust address if writeSize is the full page
-        dataBuffer_0[3] = (uint8_t)(writeSize == W25Q128_PAGE_SIZE ? address & 0xFFFFFFF0 : address);
-
-        // // flush DMA buffer to ensure cache coherency
-        // // (only required for Cortex-M7)
-        // cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-        CS_SELECT;
-        if (!SPI_Check(spiSend(&SPID1, 4, dataBuffer_0)))
-        {
-            return false;
-        }
-
-        // copy from buffer
-        memcpy(dataBuffer_0, pData, writeSize);
-
-        // // flush DMA buffer to ensure cache coherency
-        // // (only required for Cortex-M7)
-        // cacheBufferFlush(dataBuffer_0, sizeof(dataBuffer_0));
-
-        if (!SPI_Check(spiSend(&SPID1, writeSize, dataBuffer_0)))
-        {
-            return false;
-        }
-        CS_UNSELECT;
-
-        // wait for operation to complete
-        if (!SPI_WaitOnBusy())
-        {
-            return false;
-        }
-
-        address += writeSize;
-        pData += writeSize;
-        size -= writeSize;
     }
 
     return true;
@@ -856,55 +615,14 @@ uint8_t QSPI_Erase_Block(uint32_t blockAddress)
 
 #endif // LFS_QSPI
 
-int8_t target_lfs_init()
-{
-#ifdef LFS_SPI1
-
-    // init driver
-    spiAcquireBus(&SPID1);
-    spiStart(&SPID1, &spiConfig);
-
-    ////////////////////////////////////////////////////////////////////////
-    // no need to worry with cache issues at this early stage of the boot //
-    ////////////////////////////////////////////////////////////////////////
-
-    // resume from deep power down
-    // have to send this to make sure device is functional after sleep
-    dataBuffer_0[0] = RESUME_DEEP_PD_CMD;
-
-    CS_SELECT;
-    if (!SPI_Check(spiSend(&SPID1, 1, dataBuffer_0)))
-    {
-        return LFS_ERR_IO;
-    }
-    CS_UNSELECT;
-
-    // sanity check: read device ID and unique ID
-    dataBuffer_0[0] = READ_ID_CMD2;
-
-    // from AT25SF641 datasheet: need time for chip to become fully responsive
-    chThdSleepMilliseconds(10);
-
-    CS_SELECT;
-    if (!SPI_Check(spiSend(&SPID1, 1, dataBuffer_0)))
-    {
-        return LFS_ERR_IO;
-    }
-    if (!SPI_Check(spiReceive(&SPID1, 3, dataBuffer_0)))
-    {
-        return LFS_ERR_IO;
-    }
-    CS_UNSELECT;
-
-    // constants from ID Definitions table in AT25SF641 datasheet
-    ASSERT(dataBuffer_0[0] == AT25SF641_MANUFACTURER_ID);
-    ASSERT(dataBuffer_0[1] == AT25SF641_DEVICE_ID1);
-    ASSERT(dataBuffer_0[2] == AT25SF641_DEVICE_ID2);
-
-#endif // LFS_SPI1
+// init status of each littlefs instance: 0 = AT25SF641 (SPI1), 1 = W25Q128 (QSPI)
+static bool instanceReady[LITTLEFS_INSTANCES_COUNT];
 
 #ifdef LFS_QSPI
 
+// initializes the QSPI flash, returns true on success
+static bool QSPI_InitFlash()
+{
     uint8_t dataBuffer[3];
 
     // need to adjust MPU in order to use QSPI memory, despite using indirect access
@@ -949,19 +667,19 @@ int8_t target_lfs_init()
 
     if (HAL_QSPI_Init(&QSPID1) != HAL_OK)
     {
-        return QSPI_ERROR;
+        return false;
     }
 
     // QSPI memory reset
     if (QSPI_ResetMemory(&QSPID1) != QSPI_OK)
     {
-        return QSPI_NOT_SUPPORTED;
+        return false;
     }
 
     // Put QSPI memory in QPI mode
     if (QSPI_EnterMemory_QPI(&QSPID1) != QSPI_OK)
     {
-        return QSPI_NOT_SUPPORTED;
+        return false;
     }
 
     // from W25Q128 datasheet: Time Delay Before Write Instruction is >5ms
@@ -971,7 +689,7 @@ int8_t target_lfs_init()
     // this instruction requires a buffer with 6 positions
     if (QSPI_ReadChipID(&QSPID1, dataBuffer) != QSPI_OK)
     {
-        return QSPI_ERROR;
+        return false;
     }
 
     // constants from ID Definitions table in W25Q128 datasheet
@@ -979,9 +697,37 @@ int8_t target_lfs_init()
     ASSERT(dataBuffer[1] == W25Q128_DEVICE_ID1);
     ASSERT(dataBuffer[2] == W25Q128_DEVICE_ID2);
 
+    return (dataBuffer[0] == W25Q128_MANUFACTURER_ID) && (dataBuffer[1] == W25Q128_DEVICE_ID1) &&
+           (dataBuffer[2] == W25Q128_DEVICE_ID2);
+}
+
 #endif // LFS_QSPI
 
-    return LFS_ERR_OK;
+int8_t target_lfs_init()
+{
+    bool allReady = true;
+
+#ifdef LFS_SPI1
+
+    instanceReady[0] = AT25SF641_Init();
+    allReady = allReady && instanceReady[0];
+
+#endif // LFS_SPI1
+
+#ifdef LFS_QSPI
+
+    instanceReady[1] = QSPI_InitFlash();
+    allReady = allReady && instanceReady[1];
+
+#endif // LFS_QSPI
+
+    return allReady ? LFS_ERR_OK : LFS_ERR_IO;
+}
+
+// an instance whose storage failed to initialize is neither mounted nor formatted
+bool target_lfs_is_instance_ready(int32_t index)
+{
+    return (index >= 0) && (index < LITTLEFS_INSTANCES_COUNT) && instanceReady[index];
 }
 
 // target specific implementation of hal_lfs_sync

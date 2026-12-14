@@ -117,6 +117,9 @@ RUN git clone --branch R0.16 https://github.com/abbrev/fatfs.git --depth 1 ./sou
     && cd ./sources/mbedtls \
     && git submodule update --init --recursive
 
+# Clone MCUboot
+RUN git clone --branch v2.5.0 https://github.com/mcu-tools/mcuboot.git --depth 1 ./sources/mcuboot
+
 # Clone FreeRTOS and what is needed for ESP32
 RUN git clone --branch V10.4.1-kernel-only https://github.com/FreeRTOS/FreeRTOS-Kernel.git --depth 1 ./sources/FreeRTOS \
     && git clone --branch 5.5.1 https://github.com/ARM-software/CMSIS_5.git --depth 1 ./sources/CMSIS_5
@@ -157,6 +160,15 @@ RUN mkdir -p  $HEX2DFU_PATH \
 
 # Installing python dependencies for the container
 RUN pip3 install --no-cache-dir pyserial "kconfiglib>=14.1.0"
+
+# Install .NET SDK 10.0 (needed by mcusign to sign MCUboot images)
+RUN curl -sSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+    && chmod +x /tmp/dotnet-install.sh \
+    && /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet \
+    && ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet \
+    && rm /tmp/dotnet-install.sh
+
+ENV DOTNET_ROOT=/usr/share/dotnet
 
 # Install ESP-IDF
 ENV IDF_PATH=/sources/esp-idf

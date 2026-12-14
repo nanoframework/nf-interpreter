@@ -6,7 +6,6 @@
 #include <ch.h>
 #include <hal.h>
 #include <targetHAL_Watchdog.h>
-#include <target_common.h>
 
 #if defined(IWATCHDOG_TIMEOUT_MILLIS)
 // timeout actually programmed in the peripheral, which can be shorter than the requested one

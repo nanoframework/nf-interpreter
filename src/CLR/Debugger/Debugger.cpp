@@ -15,6 +15,11 @@
 #include <target_common.h>
 #include <nanoHAL_StorageOperation.h>
 
+#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#include <mcuboot_config/mcuboot_config.h>
+#include <MCUboot_StartupPolicy.h>
+#endif
+
 #define __min(a, b) (((a) < (b)) ? (a) : (b))
 
 //--//
@@ -558,6 +563,23 @@ bool CLR_DBG_Debugger::Monitor_Ping(WP_Message *msg)
 #endif
 
         // capability flags
+#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+        // MCUboot target: MCUboot is the bootloader
+        cmdReply.Flags |= Monitor_Ping_c_HasMCUboot;
+
+        // report MCUBOOT_HEADER_SIZE so the debugger can compose a valid image around deployments
+#if (MCUBOOT_HEADER_SIZE == 0x200)
+        cmdReply.Flags |= Monitor_Ping_c_HeaderSize_0x200;
+#elif (MCUBOOT_HEADER_SIZE == 0x400)
+        cmdReply.Flags |= Monitor_Ping_c_HeaderSize_0x400;
+#elif (MCUBOOT_HEADER_SIZE == 0x800)
+        cmdReply.Flags |= Monitor_Ping_c_HeaderSize_0x800;
+#elif (MCUBOOT_HEADER_SIZE == 0x1000)
+        cmdReply.Flags |= Monitor_Ping_c_HeaderSize_0x1000;
+#else
+#error "MCUBOOT_HEADER_SIZE value is not reportable over Wire Protocol; add a Monitor_Ping_c_HeaderSize_* flag for it."
+#endif
+#else
         if (::Target_HasNanoBooter())
         {
             cmdReply.Flags |= Monitor_Ping_c_HasNanoBooter;
@@ -567,11 +589,7 @@ bool CLR_DBG_Debugger::Monitor_Ping(WP_Message *msg)
         {
             cmdReply.Flags |= Monitor_Ping_c_HasProprietaryBooter;
         }
-
-        if (::Target_IFUCapable())
-        {
-            cmdReply.Flags |= Monitor_Ping_c_IFUCapable;
-        }
+#endif
 
         if (::Target_ConfigUpdateRequiresErase())
         {
@@ -1259,6 +1277,12 @@ bool CLR_DBG_Debugger::Monitor_Reboot(WP_Message *msg)
         success = RequestToLaunchNanoBooter(0);
     }
     else if (
+        CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial ==
+        (cmd->m_flags & CLR_DBG_Commands::Monitor_Reboot::c_EnterMcubootSerial))
+    {
+        success = RequestToLaunchNanoBooter(0);
+    }
+    else if (
         CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter ==
         (cmd->m_flags & CLR_DBG_Commands::Monitor_Reboot::c_EnterProprietaryBooter))
     {
@@ -1554,6 +1578,14 @@ bool CLR_DBG_Debugger::Debugging_Execution_ChangeConditions(WP_Message *msg)
         // update conditions
         g_CLR_RT_ExecutionEngine.m_iDebugger_Conditions = newConditions;
 
+#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+        // a debug session would be cut short by the deployment confirmation watchdog
+        if (newConditions & CLR_RT_ExecutionEngine::c_fDebugger_SourceLevelDebugging)
+        {
+            nf_mcuboot_deploy_watchdog_cancel();
+        }
+#endif
+
         // fire event with update on debugger activity
         ::Events_Set(SYSTEM_EVENT_FLAG_DEBUGGER_ACTIVITY);
     }
@@ -1738,11 +1770,13 @@ bool CLR_DBG_Debugger::Debugging_Execution_QueryCLRCapabilities(WP_Message *msg)
                     c_CapabilityFlags_ConfigBlockRequiresErase;
             }
 
+#if CONFIG_NF_TARGET_HAS_NANOBOOTER
             if (::Target_HasNanoBooter())
             {
                 reply.u_capsFlags |=
                     CLR_DBG_Commands::Debugging_Execution_QueryCLRCapabilities::c_CapabilityFlags_HasNanoBooter;
             }
+#endif
 
             if (::Target_CanChangeMacAddress())
             {
@@ -4660,3 +4694,372 @@ bool CLR_DBG_Debugger::Debugging_Info_SetJMC(WP_Message *msg)
 }
 
 #endif // NANOCLR_ENABLE_SOURCELEVELDEBUGGING
+
+#if (CONFIG_NF_FEATURE_HAS_MCUBOOT)
+
+//
+// IFU (In-Field Update) Wire Protocol command handlers.
+//
+// These commands manage MCUboot images over the existing Wire Protocol transport
+// during nanoCLR application time. They are only compiled for MCUboot enabled targets.
+//
+// The MCUboot porting layer (flash_map_backend) and the bootutil public API are
+// reached directly here. The required include paths are added to the nanoCLR
+// target by the board CMake when NF_FEATURE_HAS_MCUBOOT is enabled.
+//
+
+#include <stddef.h>
+#include <flash_map_backend/flash_map_backend.h>
+#include <sysflash/sysflash.h>
+#include <mcuboot_config/mcuboot_config.h>
+#include <bootutil/bootutil_public.h>
+#include <bootutil/image.h>
+#include <MCUboot_ImageSlotInfo.h>
+#include <MCUboot_UpdateSession.h>
+
+// The WP keeps no session state: the token of the session it holds is read back from the registry
+static uint32_t Ifu_WireSessionToken(uint8_t image)
+{
+    return Ifu_SessionToken(image, UpdateSessionOwner_WireProtocol);
+}
+
+// Map a session outcome onto the wire error codes.
+static uint32_t Ifu_StatusToWireError(UpdateSessionResult status)
+{
+    switch (status)
+    {
+        case UpdateSessionResult_Success:
+            return Monitor_Image_Error_Success;
+        case UpdateSessionResult_Busy:
+        case UpdateSessionResult_BadToken:
+            return Monitor_Image_Error_Busy;
+        case UpdateSessionResult_BadOffset:
+            return Monitor_Image_Error_BadOffset;
+        case UpdateSessionResult_TooLarge:
+            return Monitor_Image_Error_TooLarge;
+        case UpdateSessionResult_BadMagic:
+            return Monitor_Image_Error_BadMagic;
+        case UpdateSessionResult_NoSlot:
+        case UpdateSessionResult_BadArgument:
+            return Monitor_Image_Error_BadArgument;
+        case UpdateSessionResult_SwapInFlight:
+            return Monitor_Image_Error_SetPending;
+        case UpdateSessionResult_Incomplete:
+        case UpdateSessionResult_BadTlv:
+        case UpdateSessionResult_HashMismatch:
+        case UpdateSessionResult_NoImage:
+        case UpdateSessionResult_HeaderMismatch:
+            return Monitor_Image_Error_BadImage;
+        case UpdateSessionResult_FlashError:
+        default:
+            return Monitor_Image_Error_Write;
+    }
+}
+
+bool CLR_DBG_Debugger::Monitor_ImageInfo(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    // number of MCUboot images on this target (CLR + optional deployment)
+    const uint8_t imageCount = (uint8_t)MCUBOOT_IMAGE_NUMBER;
+
+    // primary + secondary slot reported for each image
+    const uint8_t slotsPerImage = 2;
+    const uint8_t entryCount = (uint8_t)(imageCount * slotsPerImage);
+
+    uint32_t replySize = sizeof(Monitor_ImageInfo_Reply) + (entryCount - 1) * sizeof(Monitor_ImageInfo_Entry);
+
+    Monitor_ImageInfo_Reply *reply = (Monitor_ImageInfo_Reply *)platform_malloc(replySize);
+    if (reply == NULL)
+    {
+        WP_ReplyToCommand(msg, false, false, NULL, 0);
+        return false;
+    }
+
+    memset(reply, 0, replySize);
+    reply->ImageCount = entryCount;
+
+    uint8_t idx = 0;
+    for (uint8_t image = 0; image < imageCount; image++)
+    {
+        // Derive confirmed/pending purely from boot_swap_type_multi()
+        int swapType = boot_swap_type_multi(image);
+
+        for (uint8_t slot = 0; slot < slotsPerImage; slot++)
+        {
+            Monitor_ImageInfo_Entry *entry = &reply->Images[idx++];
+
+            Ifu_SlotSnapshot snapshot;
+            Ifu_ReadSlotInfo(image, slot, &snapshot);
+
+            entry->ImageIndex = image;
+            entry->SlotIndex = slot;
+            entry->ValidHeader = snapshot.TlvValid ? 1 : 0;
+            entry->Version.majorVersion = snapshot.MajorVersion;
+            entry->Version.minorVersion = snapshot.MinorVersion;
+            entry->Version.revisionNumber = snapshot.RevisionNumber;
+            entry->Version.buildNumber = snapshot.BuildNumber;
+
+            if (snapshot.HeaderValid && snapshot.Bootable)
+            {
+                entry->Flags |= Monitor_Image_State_Bootable;
+            }
+
+            if (snapshot.HasHash)
+            {
+                memcpy(entry->Hash, snapshot.Hash, sizeof(entry->Hash));
+            }
+
+            if (slot == Monitor_Image_Slot_Primary)
+            {
+                // the primary slot holds the running image
+                entry->Flags |= Monitor_Image_State_Active;
+
+                if (swapType != BOOT_SWAP_TYPE_REVERT)
+                {
+                    entry->Flags |= Monitor_Image_State_Confirmed;
+                }
+            }
+            else
+            {
+                if (swapType == BOOT_SWAP_TYPE_TEST || swapType == BOOT_SWAP_TYPE_PERM)
+                {
+                    // a scheduled swap from this slot is pending on the next reboot
+                    entry->Flags |= Monitor_Image_State_Pending;
+
+                    if (swapType == BOOT_SWAP_TYPE_PERM)
+                    {
+                        // the pending swap is permanent (no revert)
+                        entry->Flags |= Monitor_Image_State_Permanent;
+                    }
+                }
+                else if (swapType == BOOT_SWAP_TYPE_REVERT)
+                {
+                    // this slot holds the last known-good image, to be restored on revert
+                    entry->Flags |= Monitor_Image_State_Confirmed;
+                }
+            }
+        }
+    }
+
+    WP_ReplyToCommand(msg, true, false, reply, replySize);
+
+    platform_free(reply);
+
+    return true;
+}
+
+bool CLR_DBG_Debugger::Monitor_ImageWrite(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    Monitor_ImageWrite_Command *cmd = (Monitor_ImageWrite_Command *)msg->m_payload;
+
+    Monitor_ImageWrite_Reply cmdReply;
+    memset(&cmdReply, 0, sizeof(cmdReply));
+    cmdReply.NextOffset = cmd->Offset;
+
+    // number of data bytes carried in this chunk
+    uint32_t headerBytes = offsetof(Monitor_ImageWrite_Command, Data);
+    uint32_t dataLen = (msg->m_header.m_size > headerBytes) ? (msg->m_header.m_size - headerBytes) : 0;
+
+    if (cmd->ImageIndex >= MCUBOOT_IMAGE_NUMBER)
+    {
+        cmdReply.ErrorCode = Monitor_Image_Error_BadArgument;
+    }
+    else if (cmd->SlotIndex == Monitor_Image_Slot_Secondary)
+    {
+        UpdateSessionResult status = UpdateSessionResult_Success;
+        Ifu_Session session;
+
+        if (cmd->Offset == 0)
+        {
+            status = Ifu_SessionStart(
+                cmd->ImageIndex,
+                UpdateSessionOwner_WireProtocol,
+                cmd->TotalSize,
+                (uint32_t)HAL_Time_CurrentSysTicks(),
+                &session);
+        }
+
+        if (status == UpdateSessionResult_Success)
+        {
+            uint32_t nextOffset = 0;
+            uint32_t token = Ifu_WireSessionToken(cmd->ImageIndex);
+
+            // a zero-length write just reports the current position
+            status = Ifu_SessionWrite(cmd->ImageIndex, token, cmd->Data, 0, &nextOffset);
+
+            if (status == UpdateSessionResult_Success && cmd->Offset != nextOffset)
+            {
+                status = UpdateSessionResult_BadOffset;
+                cmdReply.NextOffset = nextOffset;
+            }
+
+            if (status == UpdateSessionResult_Success)
+            {
+                status = Ifu_SessionWrite(cmd->ImageIndex, token, cmd->Data, dataLen, &nextOffset);
+                cmdReply.NextOffset = nextOffset;
+            }
+
+            // final chunk: verify the staged image and schedule a one-time test-swap on the next reboot
+            if (status == UpdateSessionResult_Success && cmd->TotalSize > 0 && nextOffset >= cmd->TotalSize)
+            {
+                status = Ifu_SessionComplete(cmd->ImageIndex, token, true, NULL);
+            }
+        }
+
+        cmdReply.ErrorCode = Ifu_StatusToWireError(status);
+    }
+    else
+    {
+        // Primary slot (developer write path): direct, unverified, image at offset 0.
+        int faId = Ifu_FlashAreaId(cmd->ImageIndex, cmd->SlotIndex);
+        const struct flash_area *fa = NULL;
+
+        if (faId == FLASH_SLOT_DOES_NOT_EXIST || flash_area_open((uint8_t)faId, &fa) != 0 || fa == NULL)
+        {
+            cmdReply.ErrorCode = Monitor_Image_Error_FlashOpen;
+        }
+        else
+        {
+            // first chunk: validate the MCUboot header magic, bounds-check, and erase the slot
+            if (cmd->Offset == 0)
+            {
+                uint32_t magic = 0;
+
+                if (dataLen >= sizeof(magic))
+                {
+                    memcpy(&magic, cmd->Data, sizeof(magic));
+                }
+
+                if (magic != IMAGE_MAGIC)
+                {
+                    cmdReply.ErrorCode = Monitor_Image_Error_BadMagic;
+                }
+                else if (cmd->TotalSize > fa->fa_size)
+                {
+                    cmdReply.ErrorCode = Monitor_Image_Error_TooLarge;
+                }
+                else if (flash_area_erase(fa, 0, fa->fa_size) != 0)
+                {
+                    cmdReply.ErrorCode = Monitor_Image_Error_Erase;
+                }
+            }
+
+            if (cmdReply.ErrorCode == Monitor_Image_Error_Success)
+            {
+                if (cmd->Offset + dataLen > fa->fa_size)
+                {
+                    cmdReply.ErrorCode = Monitor_Image_Error_TooLarge;
+                }
+                else if (dataLen > 0 && flash_area_write(fa, cmd->Offset, cmd->Data, dataLen) != 0)
+                {
+                    cmdReply.ErrorCode = Monitor_Image_Error_Write;
+                }
+                else
+                {
+                    cmdReply.NextOffset = cmd->Offset + dataLen;
+                }
+            }
+
+            flash_area_close(fa);
+        }
+    }
+
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
+
+    return true;
+}
+
+bool CLR_DBG_Debugger::Monitor_ImageConfirm(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    Monitor_ImageConfirm_Command *cmd = (Monitor_ImageConfirm_Command *)msg->m_payload;
+
+    Monitor_ImageConfirm_Reply cmdReply;
+    memset(&cmdReply, 0, sizeof(cmdReply));
+
+    // imageIndex defaults to 0 (nanoCLR) when the payload is empty
+    uint32_t imageIndex = (msg->m_header.m_size >= sizeof(Monitor_ImageConfirm_Command)) ? cmd->ImageIndex : 0;
+
+    // the deployment goes through nf_mcuboot_deploy_ok() so its confirmation watchdog is stopped
+    int confirmResult = (imageIndex == NF_MCUBOOT_IMAGE_DEPLOY)
+                            ? (nf_mcuboot_deploy_ok() == NF_MCUBOOT_SUCCESS ? 0 : -1)
+                            : boot_set_confirmed_multi((int)imageIndex);
+
+    if (confirmResult != 0)
+    {
+        cmdReply.ErrorCode = Monitor_Image_Error_Confirm;
+    }
+    else
+    {
+        // need to read the trailer back to make sure image_ok is actually set
+        struct boot_swap_state state;
+        int faId = Ifu_FlashAreaId((uint8_t)imageIndex, Monitor_Image_Slot_Primary);
+
+        if (faId == FLASH_SLOT_DOES_NOT_EXIST || boot_read_swap_state_by_id(faId, &state) != 0 ||
+            state.image_ok != BOOT_FLAG_SET)
+        {
+            cmdReply.ErrorCode = Monitor_Image_Error_Confirm;
+        }
+    }
+
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
+
+    return true;
+}
+
+bool CLR_DBG_Debugger::Monitor_ImageErase(WP_Message *msg)
+{
+    NATIVE_PROFILE_CLR_DEBUGGER();
+
+    Monitor_ImageErase_Command *cmd = (Monitor_ImageErase_Command *)msg->m_payload;
+
+    Monitor_ImageErase_Reply cmdReply;
+    memset(&cmdReply, 0, sizeof(cmdReply));
+
+    if (cmd->ImageIndex >= MCUBOOT_IMAGE_NUMBER)
+    {
+        cmdReply.ErrorCode = Monitor_Image_Error_BadArgument;
+    }
+    else if (cmd->SlotIndex == Monitor_Image_Slot_Secondary)
+    {
+        // refused with Busy while any update session (managed, wire, native) is open on the image
+        UpdateSessionResult status = Ifu_EraseSecondary((uint8_t)cmd->ImageIndex);
+
+        cmdReply.ErrorCode = (status == UpdateSessionResult_FlashError) ? (uint32_t)Monitor_Image_Error_Erase
+                                                                        : Ifu_StatusToWireError(status);
+    }
+    else if (cmd->ImageIndex != NF_MCUBOOT_IMAGE_DEPLOY)
+    {
+        // the running nanoCLR (image 0 primary) must never be erased
+        cmdReply.ErrorCode = Monitor_Image_Error_BadArgument;
+    }
+    else
+    {
+        int faId = Ifu_FlashAreaId((uint8_t)cmd->ImageIndex, (uint8_t)cmd->SlotIndex);
+        const struct flash_area *fa = NULL;
+
+        if (faId == FLASH_SLOT_DOES_NOT_EXIST || flash_area_open((uint8_t)faId, &fa) != 0 || fa == NULL)
+        {
+            cmdReply.ErrorCode = Monitor_Image_Error_FlashOpen;
+        }
+        else
+        {
+            if (flash_area_erase(fa, 0, fa->fa_size) != 0)
+            {
+                cmdReply.ErrorCode = Monitor_Image_Error_Erase;
+            }
+
+            flash_area_close(fa);
+        }
+    }
+
+    WP_ReplyToCommand(msg, true, false, &cmdReply, sizeof(cmdReply));
+
+    return true;
+}
+
+#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT

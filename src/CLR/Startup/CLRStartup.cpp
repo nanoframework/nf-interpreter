@@ -7,6 +7,12 @@
 #include "CLRStartup.h"
 #include <nanoCLR_Hardware.h>
 
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#include <mcuboot_config/mcuboot_config.h>
+#include <MCUboot_StartupPolicy.h>
+#include <bootutil/image.h>
+#endif
+
 void ClrExit()
 {
     NATIVE_PROFILE_CLR_STARTUP();
@@ -422,6 +428,53 @@ struct Settings
         uint32_t endIndex;
         endIndex = stream.Length;
 
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+        // MCUboot partitions have an image_header occupying the first MCUBOOT_HEADER_SIZE bytes.
+        // Bound the crawl to the payload and skip the header to reach the first record.
+        {
+            // BlockStorageStream_Read returns a pointer into the mapped region for XIP/memory-mapped
+            // storage and reads into the supplied buffer otherwise, so always go through the pointer.
+            // (BlockStorageStream_ReadIntoBuffer is not implemented for on-device storage.)
+            struct image_header imageHeader;
+            unsigned char *imageHeaderPtr = (unsigned char *)&imageHeader;
+            const struct image_header *hdr;
+
+            if (!BlockStorageStream_Read(&stream, &imageHeaderPtr, sizeof(imageHeader)))
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+            }
+
+            hdr = (const struct image_header *)imageHeaderPtr;
+
+            if (hdr->ih_magic == 0xFFFFFFFF)
+            {
+                // erased slot: there is no deployment image, nothing to load
+                NANOCLR_SET_AND_LEAVE(S_OK);
+            }
+
+            if (hdr->ih_magic != IMAGE_MAGIC || hdr->ih_hdr_size != MCUBOOT_HEADER_SIZE ||
+                ((uint32_t)hdr->ih_hdr_size + hdr->ih_img_size) > stream.Length)
+            {
+#if !defined(BUILD_RTM)
+                CLR_Debug::Printf(
+                    "ERROR: invalid MCUboot image header in DEPLOYMENT storage (magic 0x%08X, header %u, image %u)\r\n",
+                    (unsigned int)hdr->ih_magic,
+                    (unsigned int)hdr->ih_hdr_size,
+                    (unsigned int)hdr->ih_img_size);
+#endif
+                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+            }
+
+            endIndex = (uint32_t)hdr->ih_hdr_size + hdr->ih_img_size;
+
+            // skip past the MCUboot image header to the first assembly record
+            if (!BlockStorageStream_Seek(&stream, hdr->ih_hdr_size, BlockStorageStream_SeekBegin))
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+            }
+        }
+#endif
+
         NANOCLR_CHECK_HRESULT(ContiguousBlockAssemblies(stream, endIndex));
 
         NANOCLR_NOCLEANUP();
@@ -450,12 +503,78 @@ struct Settings
 
 static Settings s_ClrSettings;
 
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+
+// Timeout (seconds) from [DeploymentConfirmationTimeout] on the entry point, 0 when absent.
+// See MCUboot/docs/confirmation-timeout.md.
+static uint32_t ReadDeploymentConfirmationTimeout()
+{
+    CLR_RT_MethodDef_Instance entryPoint{};
+    CLR_RT_TypeDef_Index attributeIndex;
+    CLR_RT_TypeDef_Instance attributeType{};
+    CLR_RT_AttributeEnumerator enumerator{};
+
+    if (NANOCLR_INDEX_IS_INVALID(g_CLR_RT_TypeSystem.m_entryPoint) ||
+        !entryPoint.InitializeFromIndex(g_CLR_RT_TypeSystem.m_entryPoint) ||
+        (entryPoint.target->flags & CLR_RECORD_METHODDEF::MD_HasAttributes) == 0)
+    {
+        return 0;
+    }
+
+    if (!g_CLR_RT_TypeSystem.FindTypeDef(
+            "DeploymentConfirmationTimeoutAttribute",
+            "nanoFramework.Runtime.InFieldUpdate",
+            attributeIndex) ||
+        !attributeType.InitializeFromIndex(attributeIndex))
+    {
+        return 0;
+    }
+
+    enumerator.Initialize(entryPoint);
+
+    if (!enumerator.MatchNext(&attributeType, nullptr))
+    {
+        return 0;
+    }
+
+    CLR_RT_AttributeParser parser{};
+    CLR_RT_AttributeParser::Value *value;
+
+    if (FAILED(parser.Initialize(enumerator)) || FAILED(parser.Next(value)) || value == nullptr ||
+        value->m_mode != CLR_RT_AttributeParser::Value::c_ConstructorArgument)
+    {
+        return 0;
+    }
+
+    return value->m_value.NumericByRef().u4;
+}
+
+// An unconfirmed deployment that can't start will never confirm itself: reset so MCUboot reverts it.
+static void RevertUnconfirmedDeployment(HRESULT hr)
+{
+#if !defined(BUILD_RTM)
+    CLR_Debug::Printf("Unconfirmed deployment can't start (0x%08X), rebooting to revert it\r\n", (unsigned int)hr);
+#else
+    (void)hr;
+#endif
+
+    CPU_Reset();
+}
+
+#endif
+
 void ClrStartup(CLR_SETTINGS params)
 {
     NATIVE_PROFILE_CLR_STARTUP();
     Settings settings;
     ASSERT(sizeof(CLR_RT_HeapBlock_Raw) == sizeof(struct CLR_RT_HeapBlock));
     bool softReboot;
+
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+    // Guard flag: confirm CLR image only once per power cycle,
+    // even if ClrStartup loops for a soft reboot.
+    static bool s_mcubootStartupConfirmed = false;
+#endif
 
     do
     {
@@ -483,8 +602,53 @@ void ClrStartup(CLR_SETTINGS params)
 
         if (SUCCEEDED(hr = s_ClrSettings.Initialize(params)))
         {
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+            if (!s_mcubootStartupConfirmed)
+            {
+                // CLR core came up (EE created, hardware started, debugger discovery done).
+                // Treat this as the CLR health check passing and confirm image 0
+                nf_mcuboot_error_t mcubootConfirmResult = nf_mcuboot_startup_ok();
+                s_mcubootStartupConfirmed = true;
+#if !defined(BUILD_RTM)
+                if (mcubootConfirmResult != NF_MCUBOOT_SUCCESS)
+                {
+                    CLR_Debug::Printf(
+                        "CLR health checks passed but MCUboot confirm of image 0 failed (%d)\r\n",
+                        (int)mcubootConfirmResult);
+                }
+                else if (nf_mcuboot_clr_confirm_paired())
+                {
+                    CLR_Debug::Printf("Image 0 updated with the deployment: confirmed together with it\r\n");
+                }
+#else
+                (void)mcubootConfirmResult;
+#endif
+            }
+#endif
             if (SUCCEEDED(hr = s_ClrSettings.Load()))
             {
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+                // armed before Execute() so static constructors and the wait for a debugger are covered
+                if (nf_mcuboot_deploy_needs_confirmation())
+                {
+                    if (NANOCLR_INDEX_IS_INVALID(g_CLR_RT_TypeSystem.m_entryPoint))
+                    {
+                        RevertUnconfirmedDeployment(CLR_E_ENTRYPOINT_NOT_FOUND);
+                    }
+
+                    uint32_t confirmTimeout = ReadDeploymentConfirmationTimeout();
+
+                    if (nf_mcuboot_deploy_watchdog_arm(confirmTimeout))
+                    {
+#if !defined(BUILD_RTM)
+                        CLR_Debug::Printf(
+                            "Deployment must be confirmed within %u s or it will be reverted\r\n",
+                            (unsigned int)confirmTimeout);
+#endif
+                    }
+                }
+#endif
+
 #if !defined(BUILD_RTM)
                 CLR_Debug::Printf("Ready.\r\n");
 #endif
@@ -495,6 +659,12 @@ void ClrStartup(CLR_SETTINGS params)
                 CLR_Debug::Printf("Done.\r\n");
 #endif
             }
+#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+            else if (nf_mcuboot_deploy_needs_confirmation())
+            {
+                RevertUnconfirmedDeployment(hr);
+            }
+#endif
         }
 
         // process setting of power mode, if reboot was requested along with a power mode "higher" then

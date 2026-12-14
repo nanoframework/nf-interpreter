@@ -59,11 +59,6 @@ int Monitor_Ping(WP_Message *message)
             cmdReply.Flags |= Monitor_Ping_c_HasProprietaryBooter;
         }
 
-        if (Target_IFUCapable())
-        {
-            cmdReply.Flags |= Monitor_Ping_c_IFUCapable;
-        }
-
         if (Target_ConfigUpdateRequiresErase())
         {
             cmdReply.Flags |= Monitor_Ping_c_ConfigBlockRequiresErase;
@@ -339,7 +334,7 @@ int Monitor_TargetInfo(WP_Message *message)
 
 int nanoBooter_GetTargetInfo(TargetInfo *targetInfo)
 {
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER
+#if NF_HAS_BOOT_CLIPBOARD
 
     BootClipboard *data = &g_BootClipboard;
 

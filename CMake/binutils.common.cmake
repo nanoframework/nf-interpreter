@@ -283,7 +283,30 @@ function(nf_generate_dfu_package file1 address1 file2 address2 outputfilename)
     )
 
     # need to add a dependency of NANOCLR to NANOBOOTER because DFU util needs bin outputs of both targets
-    add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    # unless the target has MCUboot enabled
+    if(NOT NF_FEATURE_HAS_MCUBOOT)
+        add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    endif()
+
+endfunction()
+
+# generates a DFU package with a single binary image
+# (used for the MCUboot bootloader, which is packaged on its own)
+function(nf_generate_single_dfu_package target file address outputfilename)
+
+    add_custom_command(
+
+        TARGET ${target} POST_BUILD
+
+        COMMAND ${TOOL_HEX2DFU_PREFIX}/hex2dfu
+
+        -b="${file}" -a="${address}"
+        -o="${outputfilename}"
+
+        WORKING_DIRECTORY ${TOOL_HEX2DFU_PREFIX}
+
+        COMMENT "exporting bin file to DFU image"
+    )
 
 endfunction()
 
@@ -306,7 +329,10 @@ function(nf_generate_hex_package file1 file2 outputfilename)
     )
 
     # need to add a dependency of NANOCLR to NANOBOOTER because SRECORD util needs hex outputs of both targets
-    add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    # MCUboot targets have no nanoBooter, so skip this dependency
+    if(NOT NF_FEATURE_HAS_MCUBOOT)
+        add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    endif()
 
 endfunction()
 
@@ -332,7 +358,43 @@ function(nf_generate_bin_package file1 file2 offset outputfilename)
     )
 
     # need to add a dependency of NANOCLR to NANOBOOTER because SRECORD util needs hex outputs of both targets
-    add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    # MCUboot targets have no nanoBooter, so skip this dependency
+    if(NOT NF_FEATURE_HAS_MCUBOOT)
+        add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
+    endif()
+
+endfunction()
+
+############################################################################################
+# Extract the value of a #define from a C/C++ header and evaluate it as a CMake integer,
+# so build-system numbers (flash addresses, sizes) can be derived from the same header the
+# firmware itself compiles against instead of being retyped into CMake by hand.
+function(nf_extract_define_from_header header_file define_name out_var)
+
+    if(NOT EXISTS "${header_file}")
+        message(FATAL_ERROR "nf_extract_define_from_header: '${header_file}' does not exist")
+    endif()
+
+    file(STRINGS "${header_file}" matched_lines REGEX "^[ \t]*#define[ \t]+${define_name}[ \t]+")
+
+    list(LENGTH matched_lines matched_count)
+    if(matched_count EQUAL 0)
+        message(FATAL_ERROR "nf_extract_define_from_header: '${define_name}' not found in '${header_file}'")
+    endif()
+
+    # use the last match: if the macro is guarded by #ifndef/#define fallback pairs, the
+    # active (non-fallback) definition is conventionally the last one in these headers
+    list(GET matched_lines -1 matched_line)
+
+    string(REGEX REPLACE "^[ \t]*#define[ \t]+${define_name}[ \t]+(.*)$" "\\1" value_expr "${matched_line}")
+
+    # strip trailing line comments and unsigned-literal suffixes
+    string(REGEX REPLACE "//.*$" "" value_expr "${value_expr}")
+    string(REGEX REPLACE "[Uu]" "" value_expr "${value_expr}")
+    string(STRIP "${value_expr}" value_expr)
+
+    math(EXPR value "${value_expr}" OUTPUT_FORMAT HEXADECIMAL)
+    set(${out_var} "${value}" PARENT_SCOPE)
 
 endfunction()
 
@@ -358,7 +420,7 @@ function(nf_generate_build_output_files target)
                 ${TARGET_HEX_FILE} 
                 ${TARGET_BIN_FILE}
 
-            COMMENT "Generate nanoBooter HEX and BIN files for deployment")
+            COMMENT "Generate ${TARGET_SHORT} HEX and BIN files for deployment")
 
     else()
 
@@ -374,12 +436,84 @@ function(nf_generate_build_output_files target)
                 # ONLY when DEBUG info is available, this is on 'Debug' and 'RelWithDebInfo'
                 COMMAND ${CMAKE_OBJDUMP} -d -EL -S $<TARGET_FILE:${TARGET_SHORT}.elf> > ${TARGET_DUMP_FILE}
 
-                COMMENT "Generate nanoBooter HEX and BIN files for deployment, LST file for debug")
+                COMMENT "Generate ${TARGET_SHORT} HEX and BIN files for deployment, LST file for debug")
 
     endif()
         
     # add this to print the size of the output targets
     nf_print_target_size(${target})
+
+endfunction()
+
+# MCUboot targets: signs the nanoCLR binary with mcusign, so MCUboot can validate it, into nanoCLR.signed.bin and
+# regenerates the HEX from it as nanoCLR.signed.hex. The unsigned nanoCLR.bin and nanoCLR.hex are removed, so every
+# nanoCLR file of the build is signed and says so.
+# Must be called after nf_generate_build_output_files() for nanoCLR, from the target CMakeLists.txt (the flash layout
+# header is read from the target MCUboot folder).
+function(nf_sign_nanoclr_image)
+
+    if(NOT DEFINED NF_MCUBOOT_SLOT_SIZE OR "${NF_MCUBOOT_SLOT_SIZE}" STREQUAL "")
+        message(FATAL_ERROR "NF_MCUBOOT_SLOT_SIZE must be set when NF_FEATURE_HAS_MCUBOOT is enabled")
+    endif()
+
+    if(NOT DEFINED NF_MCUBOOT_SIGNING_KEY OR "${NF_MCUBOOT_SIGNING_KEY}" STREQUAL "")
+        message(FATAL_ERROR "NF_MCUBOOT_SIGNING_KEY must be set when NF_FEATURE_HAS_MCUBOOT is enabled")
+    endif()
+
+    find_program(DOTNET_EXECUTABLE dotnet)
+    if(NOT DOTNET_EXECUTABLE)
+        message(FATAL_ERROR "dotnet not found. Install the .NET 10 SDK to sign MCUboot images.")
+    endif()
+
+    # mcusign is a .NET local tool, pinned in .config/dotnet-tools.json
+    execute_process(
+        COMMAND ${DOTNET_EXECUTABLE} tool restore
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        RESULT_VARIABLE TOOL_RESTORE_RESULT
+        OUTPUT_VARIABLE TOOL_RESTORE_OUTPUT
+        ERROR_VARIABLE TOOL_RESTORE_OUTPUT)
+    if(NOT TOOL_RESTORE_RESULT EQUAL 0)
+        message(FATAL_ERROR "'dotnet tool restore' failed:\n${TOOL_RESTORE_OUTPUT}")
+    endif()
+
+    # signing runs from the source directory, so a relative key path has to be resolved before
+    get_filename_component(NANOCLR_SIGNING_KEY "${NF_MCUBOOT_SIGNING_KEY}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")
+
+    set(NANOCLR_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.bin)
+    set(NANOCLR_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.hex)
+    set(NANOCLR_SIGNED_BIN_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.bin)
+    set(NANOCLR_SIGNED_HEX_FILE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.hex)
+
+    # nanoCLR version in MCUboot format maj.min.rev+build
+    set(NF_NANOCLR_SIGNED_IMAGE_VERSION
+        "${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}+${NANOCLR_VERSION_REVISION}")
+
+    # Sign the binary into the .signed.bin file then remove the unsigned one
+    add_custom_command(TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
+        COMMAND ${DOTNET_EXECUTABLE} tool run mcusign sign
+            --key "${NANOCLR_SIGNING_KEY}"
+            --align 4
+            --version "${NF_NANOCLR_SIGNED_IMAGE_VERSION}"
+            --header-size "${NF_MCUBOOT_HEADER_SIZE}"
+            --pad-header
+            --slot-size "${NF_MCUBOOT_SLOT_SIZE}"
+            "${NANOCLR_BIN_FILE}"
+            "${NANOCLR_SIGNED_BIN_FILE}"
+        COMMAND ${CMAKE_COMMAND} -E remove -f "${NANOCLR_BIN_FILE}"
+
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+        COMMENT "Sign nanoCLR binary with mcusign (MCUboot)")
+
+    # Regenerate the HEX from the now-signed binary, rebased to image 0's primary slot base address.
+    set(MCUBOOT_IMG0_FLASH_LAYOUT_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/MCUboot/mcuboot_flash_layout.h)
+    nf_extract_define_from_header(${MCUBOOT_IMG0_FLASH_LAYOUT_HEADER} NF_MCUBOOT_SLOT_IMG0_PRI_OFF NF_MCUBOOT_IMG0_PRI_SLOT_OFFSET)
+
+    add_custom_command(TARGET ${NANOCLR_PROJECT_NAME}.elf POST_BUILD
+        COMMAND ${CMAKE_OBJCOPY} -I binary -O ihex --change-addresses ${NF_MCUBOOT_IMG0_PRI_SLOT_OFFSET}
+            "${NANOCLR_SIGNED_BIN_FILE}" "${NANOCLR_SIGNED_HEX_FILE}"
+        COMMAND ${CMAKE_COMMAND} -E remove -f "${NANOCLR_HEX_FILE}"
+
+        COMMENT "Regenerate nanoCLR HEX from the signed binary (MCUboot)")
 
 endfunction()
 
@@ -497,6 +631,16 @@ macro(nf_setup_target_build_common)
     if(NOT NFSTBC_HAS_NANOBOOTER 
         AND (BOOTER_EXTRA_SOURCE_FILES OR BOOTER_EXTRA_COMPILE_DEFINITIONS OR BOOTER_EXTRA_LINKMAP_PROPERTIES))
         message(FATAL_ERROR "Add files/options for booter without setting HAS_NANOBOOTER argument when calling nf_setup_target_build()")
+    endif()
+
+    # MCUboot and nanoBooter are mutually exclusive bootloaders.
+    # If both are enabled, the configuration is invalid — stop the build with a clear message.
+    if(NF_FEATURE_HAS_MCUBOOT AND NFSTBC_HAS_NANOBOOTER)
+        message(FATAL_ERROR
+            "\nConfiguration error: MCUboot (CONFIG_NF_FEATURE_HAS_MCUBOOT) and nanoBooter (HAS_NANOBOOTER) "
+            "cannot both be active for the same target. They are mutually exclusive bootloaders.\n"
+            "Fix: either disable CONFIG_NF_FEATURE_HAS_MCUBOOT in the target's defconfig, "
+            "or remove HAS_NANOBOOTER from the nf_setup_target_build() call in the target's CMakeLists.txt.\n")
     endif()
 
     if(NFSTBC_HAS_NANOBOOTER AND (NOT NFSTBC_BOOTER_LINKER_FILE OR "${NFSTBC_BOOTER_LINKER_FILE}" STREQUAL ""))
@@ -702,7 +846,12 @@ macro(nf_setup_target_build_common)
     endif()
 
     nf_generate_build_output_files(${NANOCLR_PROJECT_NAME}.elf)
-   
+
+    # MCUboot validates nanoCLR, so it has to be signed (there's no nanoBooter with MCUboot, see check above)
+    if(NF_FEATURE_HAS_MCUBOOT)
+        nf_sign_nanoclr_image()
+    endif()
+
     nf_clear_output_files_nanoclr()
 
 endmacro()
@@ -728,6 +877,8 @@ endmacro()
 # to make sure that the build file it's up to date
 macro(nf_clear_common_output_files_nanoclr)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.bin)
+    list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.bin)
+    list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.signed.hex)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.elf)
     list(APPEND CLR_BUILD_FILES_TO_REMOVE ${CMAKE_BINARY_DIR}/${NANOCLR_PROJECT_NAME}.hex)
 

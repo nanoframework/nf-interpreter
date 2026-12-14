@@ -355,6 +355,12 @@ macro(nf_add_platform_sources target)
         )
 
         target_compile_definitions(${target}.elf PUBLIC -DCORTEX_ENABLE_WFI_IDLE=TRUE)
+        
+        if(NF_FEATURE_HAS_MCUBOOT)
+            target_link_libraries(${target}.elf
+                nf_mcuboot_port
+            )
+        endif()
 
         if(USE_NETWORKING_OPTION)
             target_link_libraries(${target}.elf
@@ -401,7 +407,7 @@ macro(nf_setup_target_build)
         # list(APPEND ARGN CLR_EXTRA_LIBRARIES ${CLR_EXTRA_LIBRARIES})
     endif()
 
-    # OK to pass ARGN, to have it perform it's parsings and validation 
+    # OK to pass ARGN, to have it perform it's parsings and validation.
     nf_setup_target_build_common(${ARGN})
 
 endmacro()

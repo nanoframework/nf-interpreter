@@ -45,5 +45,10 @@ if(NOT RTOS_CHIBIOS_CHECK)
     list(APPEND TARGET_CHIBIOS_COMMON_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/syscalls.c)
 endif()
 
+# append watchdog only if option is ON — shared by nanoCLR, nanoBooter and the MCUboot bootloader
+if(HAL_USE_WDG_OPTION)
+    list(APPEND TARGET_CHIBIOS_COMMON_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/targetHAL_Watchdog.c)
+endif()
+
 # make var global
 set(TARGET_CHIBIOS_COMMON_SOURCES ${TARGET_CHIBIOS_COMMON_SOURCES} CACHE INTERNAL "make global")

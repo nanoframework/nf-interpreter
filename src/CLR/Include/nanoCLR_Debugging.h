@@ -64,6 +64,7 @@ struct CLR_DBG_Commands
         static const unsigned int c_ClrOnly                 = 2;
         static const unsigned int c_WaitForDebugger         = 4;
         static const unsigned int c_EnterProprietaryBooter  = 8;
+        static const unsigned int c_EnterMcubootSerial      = 16;
 
         unsigned int m_flags;
     };
@@ -1057,6 +1058,15 @@ public:
     static bool Monitor_ConfigurationInfo               ( WP_Message *msg );
     static bool Monitor_ConfigurationOperation          ( WP_Message *msg );
                                              
+
+#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+    // IFU (In-Field Update) command handlers — MCUboot targets only
+    static bool Monitor_ImageInfo                       ( WP_Message *msg );
+    static bool Monitor_ImageWrite                      ( WP_Message *msg );
+    static bool Monitor_ImageConfirm                    ( WP_Message *msg );
+    static bool Monitor_ImageErase                      ( WP_Message *msg );
+#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+
     static bool Debugging_Execution_BasePtr             ( WP_Message *msg );
     static bool Debugging_Execution_ChangeConditions    ( WP_Message *msg );
 

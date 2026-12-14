@@ -141,6 +141,22 @@ void flash_lld_readBytes(uint32_t startAddress, uint32_t length, uint8_t *buffer
     }
 }
 
+// flash contents changed behind the D-cache back (Cortex-M7 only)
+static void FLASH_InvalidateDCache(uint32_t address, uint32_t length)
+{
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    if ((SCB->CCR & SCB_CCR_DC_Msk) != 0U)
+    {
+        uint32_t start = address & ~31U;
+
+        SCB_InvalidateDCache_by_Addr((void *)start, (int32_t)(length + (address - start)));
+    }
+#else
+    (void)address;
+    (void)length;
+#endif
+}
+
 int flash_lld_write(uint32_t startAddress, uint32_t length, const uint8_t *buffer)
 {
 
@@ -238,6 +254,8 @@ int flash_lld_write(uint32_t startAddress, uint32_t length, const uint8_t *buffe
 
         // after the program operation is completed disable the PG Bit
         FLASH->CR &= (~FLASH_CR_PG);
+
+        FLASH_InvalidateDCache(startAddress, length);
 
         // lock the FLASH
         HAL_FLASH_Lock();
@@ -394,6 +412,14 @@ int flash_lld_erase(uint32_t address)
 
         // after erase operation completed disable the SER and SNB Bits
         CLEAR_BIT(FLASH->CR, (FLASH_CR_SER | FLASH_CR_SNB));
+
+        {
+            // F7 sectors: 4 x 32 kB, 1 x 128 kB, then 256 kB each
+            uint32_t sectorSize =
+                (sectorNumber < 4U) ? 32U * 1024U : (sectorNumber == 4U) ? 128U * 1024U : 256U * 1024U;
+
+            FLASH_InvalidateDCache(address & ~(sectorSize - 1U), sectorSize);
+        }
 
 #if defined(STM32F427xx) || defined(STM32F437xx) || defined(STM32F429xx) || defined(STM32F439xx) ||                    \
     defined(STM32F469xx) || defined(STM32F479xx) || defined(STM32F405xx) || defined(STM32F415xx) ||                    \

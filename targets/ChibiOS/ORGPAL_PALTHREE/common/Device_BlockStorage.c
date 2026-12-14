@@ -9,30 +9,29 @@
 // 32kB blocks
 const BlockRange BlockRange1[] =
 {
-    { BlockRange_BLOCKTYPE_BOOTSTRAP ,   0, 0 },            // 0x08000000 nanoBooter         
+    { BlockRange_BLOCKTYPE_BOOTSTRAP ,   0, 2 },            // 0x08000000 MCUboot (sectors 0-2, 96 kB)
 
     ///////////////////////////////////////////////////////////////////////////////////////
     // because this target is using a configuration block need to add the
     // configuration manager files to the CMake and call ConfigurationManager_Initialize()
     // in nanoBooter so the configuration can be managed when in booter mode
     ///////////////////////////////////////////////////////////////////////////////////////
-    { BlockRange_BLOCKTYPE_CONFIG    ,   1, 1 },            // 0x08008000 configuration block          
+    { BlockRange_BLOCKTYPE_CONFIG    ,   3, 3 },            // 0x08018000 configuration block
     ///////////////////////////////////////////////////////////////////////////////////////
 
-    { BlockRange_BLOCKTYPE_CODE      ,   2, 3 }             // 0x08010000 nanoCLR          
 };
 
-//128kB block
-const BlockRange BlockRange2[] =
-{
-    { BlockRange_BLOCKTYPE_CODE      ,   0, 0 }             // 0x08020000 nanoCLR          
-};
+// 128kB block
+// const BlockRange BlockRange2[] = {
+//     {BlockRange_BLOCKTYPE_CODE, 0, 0} // 08020000 nanoCLR
+// };
+// Internal sector 4 (0x08020000, 128 kB) is intentionally unused
 
 // 256kB blocks
 const BlockRange BlockRange3[] =
 {
-    { BlockRange_BLOCKTYPE_CODE      ,   0, 1 },            // 08040000 nanoCLR  
-    { BlockRange_BLOCKTYPE_DEPLOYMENT,   2, 6 }             // 080C0000 deployment  
+    { BlockRange_BLOCKTYPE_CODE      ,   0, 4 },            // 0x08040000 nanoCLR    (image 0 primary, 5 x 256 kB = 1280 kB, ends 0x08180000)
+    { BlockRange_BLOCKTYPE_DEPLOYMENT,   5, 6 }             // 0x08180000 deployment (image 1 primary, 2 x 256 kB =  512 kB, ends 0x08200000)
 };
 
 const BlockRegionInfo BlockRegions[] = 
@@ -48,16 +47,7 @@ const BlockRegionInfo BlockRegions[] =
 
     {
         (0),                                // no attributes for this region
-        0x08020000,                         // start address for block region
-        1,                                  // total number of blocks in this region
-        0x20000,                            // total number of bytes per block
-        ARRAYSIZE_CONST_EXPR(BlockRange2),
-        BlockRange2,
-    },
-
-    {
-        (0),                                // no attributes for this region
-        0x08040000,                         // start address for block region
+        0x08040000,                         // start address for block region (sector 4 @ 0x08020000 skipped — unused)
         7,                                  // total number of blocks in this region
         0x40000,                            // total number of bytes per block
         ARRAYSIZE_CONST_EXPR(BlockRange3),
