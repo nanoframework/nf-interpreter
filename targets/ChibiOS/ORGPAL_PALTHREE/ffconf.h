@@ -291,7 +291,7 @@
 #else
 #define FF_FS_REENTRANT 1
 #endif
-#define FF_FS_TIMEOUT   TIME_MS2I(1000)
+#define FF_FS_TIMEOUT TIME_MS2I(1000)
 /* The option FF_FS_REENTRANT switches the re-entrancy (thread safe) of the FatFs
 /  module itself. Note that regardless of this option, file access to different
 /  volume is always re-entrant and volume control functions, f_mount(), f_mkfs()
