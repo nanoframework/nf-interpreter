@@ -1388,6 +1388,20 @@ struct CLR_RT_HeapBlock
                     break;
             }
         }
+        else if (et == DATATYPE_R4 || et == DATATYPE_R8)
+        {
+            switch (DataType())
+            {
+                case DATATYPE_U4:
+                    ChangeDataType(DATATYPE_I4);
+                    break;
+                case DATATYPE_U8:
+                    ChangeDataType(DATATYPE_I8);
+                    break;
+                default:
+                    break;
+            }
+        }
         return Convert_Internal(et);
     }
 
