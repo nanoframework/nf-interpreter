@@ -12676,9 +12676,7 @@ HRESULT CLR_RT_TypeSystem::GetNullableInstance(
     NANOCLR_HEADER();
 
     CLR_RT_SignatureParser parser;
-    CLR_RT_SignatureParser::Element first;
-    CLR_RT_TypeSpec_Index closed;
-    const CLR_RT_GenericInstance *record;
+    CLR_RT_GenericTarget target;
 
     nullable = nullptr;
 
@@ -12688,27 +12686,15 @@ HRESULT CLR_RT_TypeSystem::GetNullableInstance(
     }
 
     parser.Initialize_TypeSpec(assm, assm->GetTypeSpec(CLR_DataFromTk(tk)));
-    NANOCLR_CHECK_HRESULT(parser.Advance(first));
-
-    if (first.Levels > 0)
-    {
-        NANOCLR_SET_AND_LEAVE(S_OK);
-    }
 
     NANOCLR_CHECK_HRESULT(
-        CLR_RT_TypeSystem::GetElementGenericInstance(
-            assm,
-            tk,
-            caller,
-            caller != nullptr ? caller->genericType : nullptr,
-            closed));
+        CollectGenericTarget(parser, caller != nullptr ? caller->genericType : nullptr, caller, target));
 
-    record = NANOCLR_INDEX_IS_VALID(closed) ? RecordOfTypeSpec(closed) : nullptr;
-
-    if (record != nullptr && record->m_nodeCount > 1 &&
-        record->m_nodes[0].Class.data == g_CLR_RT_WellKnownTypes.Nullable.data)
+    // only a Nullable<T> is worth a registry entry
+    if (target.m_count > 1 && target.m_nodes[0].Class.data == g_CLR_RT_WellKnownTypes.Nullable.data)
     {
-        nullable = record;
+        nullable = FindOrCreateGenericInstanceByNodes(target.m_nodes, target.m_count, &hr);
+        NANOCLR_CHECK_HRESULT(hr);
     }
 
     NANOCLR_NOCLEANUP();

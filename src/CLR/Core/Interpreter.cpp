@@ -4269,6 +4269,7 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                                 NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
                             }
 
+                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
                             NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
                         }
                         else
@@ -4339,6 +4340,7 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
 
                         if (nullable != nullptr)
                         {
+                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
                             NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
                             break;
                         }
