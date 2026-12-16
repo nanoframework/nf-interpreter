@@ -897,6 +897,42 @@ static bool PositionAtGenericArgument(
     return SkipParameters(parser, argumentPosition);
 }
 
+bool CLR_RT_MethodDef_Instance::UsesArrayElementType(NanoCLRDataType parameterKind, CLR_INT32 position) const
+{
+    if (position != 0 || !NANOCLR_INDEX_IS_VALID(arrayElementType))
+    {
+        return false;
+    }
+
+    CLR_RT_SignatureParser parser;
+    CLR_RT_SignatureParser::Element binding;
+
+    if (parameterKind == DATATYPE_MVAR)
+    {
+        CLR_RT_MethodSpec_Instance spec{};
+
+        if (!NANOCLR_INDEX_IS_VALID(methodSpec) || !spec.InitializeFromIndex(methodSpec) ||
+            !PositionAtGenericArgument(spec, position, parser) || FAILED(parser.AdvanceParameter(binding)))
+        {
+            return true;
+        }
+
+        if (binding.DataType != DATATYPE_VAR)
+        {
+            return binding.DataType == DATATYPE_MVAR;
+        }
+
+        position = binding.GenericParamPosition;
+    }
+
+    CLR_RT_TypeSpec_Instance owner{};
+
+    return genericType == nullptr || !NANOCLR_INDEX_IS_VALID(*genericType) ||
+           !owner.InitializeFromIndex(*genericType) || !PositionAtGenericParam(owner, position, parser) ||
+           FAILED(parser.AdvanceParameter(binding)) || binding.DataType == DATATYPE_VAR ||
+           binding.DataType == DATATYPE_MVAR;
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 bool CLR_RT_Assembly_Instance::InitializeFromIndex(const CLR_RT_Assembly_Index &index)
@@ -1055,7 +1091,7 @@ bool CLR_RT_TypeSpec_Instance::ResolveToken(
 
             int pos = element.GenericParamPosition;
 
-            if (caller != nullptr && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) && pos == 0)
+            if (caller != nullptr && caller->UsesArrayElementType(DATATYPE_VAR, pos))
             {
                 cachedElementType = caller->arrayElementType;
                 genericTypeDef.Clear();
@@ -1093,8 +1129,7 @@ bool CLR_RT_TypeSpec_Instance::ResolveToken(
         }
         else if (element.DataType == DATATYPE_MVAR)
         {
-            if (caller != nullptr && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) &&
-                element.GenericParamPosition == 0)
+            if (caller != nullptr && caller->UsesArrayElementType(DATATYPE_MVAR, element.GenericParamPosition))
             {
                 cachedElementType = caller->arrayElementType;
                 genericTypeDef.Clear();
@@ -1710,7 +1745,7 @@ bool CLR_RT_TypeDef_Instance::ResolveNullableType(
         {
             int pos = elem.GenericParamPosition;
 
-            if (caller != nullptr && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) && pos == 0)
+            if (caller != nullptr && caller->UsesArrayElementType(DATATYPE_VAR, pos))
             {
                 data = caller->arrayElementType.data;
                 assembly = g_CLR_RT_TypeSystem.m_assemblies[caller->arrayElementType.Assembly() - 1];
@@ -1750,7 +1785,7 @@ bool CLR_RT_TypeDef_Instance::ResolveNullableType(
         {
             // Some rebound generic methods bind their first method generic parameter from the
             // runtime element type.
-            if (caller != nullptr && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) && elem.GenericParamPosition == 0)
+            if (caller != nullptr && caller->UsesArrayElementType(DATATYPE_MVAR, elem.GenericParamPosition))
             {
                 data = caller->arrayElementType.data;
                 assembly = g_CLR_RT_TypeSystem.m_assemblies[caller->arrayElementType.Assembly() - 1];
@@ -3315,8 +3350,7 @@ HRESULT CLR_RT_TypeDescriptor::InitializeFromSignatureToken(
             {
                 // !T: ask the CLR to map that slot into the *actual* argument
 
-                // For runtime-inferred generic element scenarios, arrayElementType is authoritative for position 0
-                if (caller && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) && elem.GenericParamPosition == 0)
+                if (caller && caller->UsesArrayElementType(DATATYPE_VAR, elem.GenericParamPosition))
                 {
                     this->InitializeFromTypeDef(caller->arrayElementType);
                 }
@@ -3358,8 +3392,7 @@ HRESULT CLR_RT_TypeDescriptor::InitializeFromSignatureToken(
             {
                 // !!U: method-generic parameter — resolve from the caller's MethodSpec if available,
                 // which gives the concrete closed type (e.g. String for BuildListAndCount<String>).
-                if (caller != nullptr && NANOCLR_INDEX_IS_VALID(caller->arrayElementType) &&
-                    elem.GenericParamPosition == 0)
+                if (caller != nullptr && caller->UsesArrayElementType(DATATYPE_MVAR, elem.GenericParamPosition))
                 {
                     this->InitializeFromTypeDef(caller->arrayElementType);
                     if (elem.Levels > 0)
@@ -12631,6 +12664,54 @@ static CLR_RT_GenericInstance *RecordOfTypeSpec(const CLR_RT_TypeSpec_Index &ind
     }
 
     return record;
+}
+
+HRESULT CLR_RT_TypeSystem::GetNullableInstance(
+    CLR_RT_Assembly *assm,
+    CLR_UINT32 tk,
+    const CLR_RT_MethodDef_Instance *caller,
+    const CLR_RT_GenericInstance *&nullable)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    CLR_RT_SignatureParser parser;
+    CLR_RT_SignatureParser::Element first;
+    CLR_RT_TypeSpec_Index closed;
+    const CLR_RT_GenericInstance *record;
+
+    nullable = nullptr;
+
+    if (CLR_TypeFromTk(tk) != TBL_TypeSpec)
+    {
+        NANOCLR_SET_AND_LEAVE(S_OK);
+    }
+
+    parser.Initialize_TypeSpec(assm, assm->GetTypeSpec(CLR_DataFromTk(tk)));
+    NANOCLR_CHECK_HRESULT(parser.Advance(first));
+
+    if (first.Levels > 0)
+    {
+        NANOCLR_SET_AND_LEAVE(S_OK);
+    }
+
+    NANOCLR_CHECK_HRESULT(
+        CLR_RT_TypeSystem::GetElementGenericInstance(
+            assm,
+            tk,
+            caller,
+            caller != nullptr ? caller->genericType : nullptr,
+            closed));
+
+    record = NANOCLR_INDEX_IS_VALID(closed) ? RecordOfTypeSpec(closed) : nullptr;
+
+    if (record != nullptr && record->m_nodeCount > 1 &&
+        record->m_nodes[0].Class.data == g_CLR_RT_WellKnownTypes.Nullable.data)
+    {
+        nullable = record;
+    }
+
+    NANOCLR_NOCLEANUP();
 }
 
 HRESULT CLR_RT_TypeSystem::GetElementGenericInstance(
