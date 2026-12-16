@@ -1764,7 +1764,7 @@ jobs:
 
       - powershell: |
           $required = @(
-            '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48\nanoFramework.TestAdapter.dll'
+            '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net10.0\nanoFramework.TestAdapter.dll'
             '$(Agent.TempDirectory)\nanoclr_dll\nanoFramework.nanoCLR.dll'
           )
 
@@ -1783,7 +1783,7 @@ jobs:
         parameters:
           runUnitTests: true
           unitTestRunsettings: '$(System.DefaultWorkingDirectory)\nf-interpreter\targets\netcore\pipeline_tests.runsettings'
-          pathToCustomTestAdapters: '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48'
+          pathToCustomTestAdapters: '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net10.0'
           minimumExpectedTests: 3400
           packagesDirectory: "$(Build.SourcesDirectory)/CoreLibrary/packages"
 
