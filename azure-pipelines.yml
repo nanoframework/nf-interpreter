@@ -1763,18 +1763,32 @@ jobs:
           maximumCpuCount: true
 
       - powershell: |
-          $required = @(
-            '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48\nanoFramework.TestAdapter.dll'
-            '$(Agent.TempDirectory)\nanoclr_dll\nanoFramework.nanoCLR.dll'
-          )
+          $nanoClr = '$(Agent.TempDirectory)\nanoclr_dll\nanoFramework.nanoCLR.dll'
+          $adapterRoot = '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)'
+          $runsettings = '$(Build.SourcesDirectory)\nf-interpreter\targets\netcore\pipeline_tests.runsettings'
 
-          foreach($file in $required)
+          if(!(Test-Path -LiteralPath $nanoClr -PathType Leaf))
           {
-            if(!(Test-Path -LiteralPath $file -PathType Leaf))
-            {
-              throw "Required for unit tests but not found: $file"
-            }
+            throw "Required for unit tests but not found: $nanoClr"
           }
+
+          # the framework depends on the CoreLibrary branch: net10.0 in develop, net48 in main
+          $framework = 'net10.0', 'net48' |
+            Where-Object { Test-Path -LiteralPath "$adapterRoot\$_\nanoFramework.TestAdapter.dll" -PathType Leaf } |
+            Select-Object -First 1
+
+          if(!$framework)
+          {
+            throw "Test adapter not found in: $adapterRoot"
+          }
+
+          Write-Host "Using $framework test adapter"
+
+          $settings = [xml](Get-Content -LiteralPath $runsettings -Raw)
+          $settings.RunSettings.RunConfiguration.TargetFrameworkVersion = [string]$framework
+          $settings.Save($runsettings)
+
+          Write-Host "##vso[task.setvariable variable=TEST_ADAPTER_PATH]$adapterRoot\$framework"
         condition: succeeded()
         displayName: Check test adapter and nanoCLR
 
@@ -1783,7 +1797,7 @@ jobs:
         parameters:
           runUnitTests: true
           unitTestRunsettings: '$(System.DefaultWorkingDirectory)\nf-interpreter\targets\netcore\pipeline_tests.runsettings'
-          pathToCustomTestAdapters: '$(Build.SourcesDirectory)\CoreLibrary\nanoFramework.TestFramework\source\TestAdapter\bin\$(buildConfiguration)\net48'
+          pathToCustomTestAdapters: '$(TEST_ADAPTER_PATH)'
           minimumExpectedTests: 3400
           packagesDirectory: "$(Build.SourcesDirectory)/CoreLibrary/packages"
 
