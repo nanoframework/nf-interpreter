@@ -2435,6 +2435,12 @@ struct CLR_RT_TypeSystem // EVENT HEAP - NO RELOCATION -
 
     static int IntegralSize(CLR_UINT32 dataType);
 
+    static HRESULT GetNullableInstance(
+        CLR_RT_Assembly *assm,
+        CLR_UINT32 tk,
+        const CLR_RT_MethodDef_Instance *caller,
+        const CLR_RT_GenericInstance *&nullable);
+
     // The closed instance of the element of an array TypeSpec, cleared when the element isn't a closed generic
     // instance.
     static HRESULT GetElementGenericInstance(
@@ -2645,6 +2651,8 @@ struct CLR_RT_MethodDef_Instance : public CLR_RT_MethodDef_Index
         const CLR_RT_MethodDef_Instance *caller = nullptr);
 
     bool GetDeclaringType(CLR_RT_TypeDef_Instance &declType) const;
+
+    bool UsesArrayElementType(NanoCLRDataType parameterKind, CLR_INT32 position) const;
 
     //--//
 
@@ -4646,6 +4654,9 @@ struct CLR_RT_ExecutionEngine
         CLR_UINT32 token,
         const CLR_RT_MethodDef_Instance *caller = nullptr);
     bool IsInstanceOfToken(CLR_UINT32 token, CLR_RT_HeapBlock &obj, const CLR_RT_MethodDef_Instance &caller);
+
+    static bool IsBoxedNullableValue(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable);
+    static HRESULT UnboxNullable(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable);
 
     static HRESULT CastToType(
         CLR_RT_HeapBlock &ref,

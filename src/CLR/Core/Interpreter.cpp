@@ -3225,14 +3225,7 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
 
                     WRITEBACK(stack, evalPos, ip, fDirty);
 
-                    //
-                    // Preserve arrayElementType from returning frame to caller frame
-                    //
                     CLR_RT_StackFrame *stackNext = stack->Caller();
-                    if (stackNext && NANOCLR_INDEX_IS_VALID(stack->m_call.arrayElementType))
-                    {
-                        stackNext->m_call.arrayElementType = stack->m_call.arrayElementType;
-                    }
 
                     //
                     // Same kind of handler, no need to pop back out, just restart execution in place.
@@ -4196,9 +4189,18 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                         CLR_RT_ExecutionEngine::IsInstanceOf(typeInst, g_CLR_RT_WellKnownTypes.Nullable);
 
                     // resolve the T to box to / unbox from
-                    if (tokenIsNullableType && destinationType.ResolveNullableType(arg, assm, &stack->m_call) == false)
+                    const CLR_RT_GenericInstance *nullable = nullptr;
+
+                    if (tokenIsNullableType)
                     {
-                        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+                        NANOCLR_CHECK_HRESULT(
+                            CLR_RT_TypeSystem::GetNullableInstance(assm, arg, &stack->m_call, nullable));
+
+                        if (nullable != nullptr ? !destinationType.InitializeFromIndex(nullable->m_nodes[1].Class)
+                                                : !destinationType.ResolveNullableType(arg, assm, &stack->m_call))
+                        {
+                            NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+                        }
                     }
 
                     if (valueIsNullableType)
@@ -4262,43 +4264,13 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                     {
                         if (tokenIsNullableType)
                         {
-                            // create a Nullable<T>...
-                            CLR_RT_HeapBlock nullableObject;
-                            CLR_RT_TypeSpec_Index destinationTypeSpec;
-                            destinationTypeSpec.data = arg;
-
-                            CLR_RT_TypeSpec_Instance nullableTypeSpec{};
-
-                            if (nullableTypeSpec.InitializeFromIndex(destinationTypeSpec) == false)
+                            if (nullable == nullptr)
                             {
                                 NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
                             }
 
-                            NANOCLR_CHECK_HRESULT(
-                                g_CLR_RT_ExecutionEngine.NewObject(nullableObject, typeInst, &nullableTypeSpec));
-
-                            CLR_RT_ProtectFromGC gc(nullableObject);
-
-                            if (evalPos[0].Dereference() == nullptr)
-                            {
-                                // assign a null reference (already carried out by NewObjectFromIndex)
-                                // set HasValue to false
-                                nullableObject.Dereference()[Sys_Nullable::FIELD__hasValue].SetBoolean(false);
-                            }
-                            else
-                            {
-                                // unbox the T value...
-                                NANOCLR_CHECK_HRESULT(evalPos[0].PerformUnboxing(destinationType));
-
-                                // assign the copied unboxed value
-                                nullableObject.Dereference()[Sys_Nullable::FIELD__value].Assign(evalPos[0]);
-
-                                // set HasValue to true
-                                nullableObject.Dereference()[Sys_Nullable::FIELD__hasValue].SetBoolean(true);
-                            }
-
-                            // assign the Nullable<T> object to the evaluation stack
-                            evalPos[0].SetObjectReference(nullableObject.Dereference());
+                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
+                            NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
                         }
                         else
                         {
@@ -4331,8 +4303,6 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                     // ldobj.) When applied to a reference type, the unbox.any instruction has the same effect as
                     // castclass typeTok.
 
-                    // TODO: still not handling Nullable<T> types here
-
                     CLR_RT_TypeDef_Instance typeInst{};
                     CLR_RT_TypeDef_Index previousArrayElemType = stack->m_call.arrayElementType;
 
@@ -4360,6 +4330,21 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                     stack->m_call.arrayElementType = previousArrayElemType;
 
                     UPDATESTACK(stack, evalPos);
+
+                    if (typeInst.data == g_CLR_RT_WellKnownTypes.Nullable.data)
+                    {
+                        const CLR_RT_GenericInstance *nullable;
+
+                        NANOCLR_CHECK_HRESULT(
+                            CLR_RT_TypeSystem::GetNullableInstance(assm, arg, &stack->m_call, nullable));
+
+                        if (nullable != nullptr)
+                        {
+                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
+                            NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
+                            break;
+                        }
+                    }
 
                     if (((typeInst.target->flags & CLR_RECORD_TYPEDEF::TD_Semantics_Mask) ==
                          CLR_RECORD_TYPEDEF::TD_Semantics_ValueType) ||

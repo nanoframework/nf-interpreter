@@ -2788,7 +2788,7 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
 
                     // A propagated runtime element type can also bind the first type generic parameter
                     // on helper objects whose closed generic context is inferred at runtime.
-                    if (NANOCLR_INDEX_IS_VALID(methodDefInstance.arrayElementType) && genericParamPosition == 0)
+                    if (methodDefInstance.UsesArrayElementType(DATATYPE_VAR, genericParamPosition))
                     {
                         CLR_RT_TypeDef_Instance td;
                         if (!td.InitializeFromIndex(methodDefInstance.arrayElementType))
@@ -2833,11 +2833,10 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                 }
                 case DATATYPE_MVAR:
                 {
-                    // MVAR resolution chain: arrayElementType → MethodSpec.
                     // See CLAUDE.md "VAR / MVAR resolution".
                     CLR_UINT8 genericParamPosition = *sig++;
 
-                    if (NANOCLR_INDEX_IS_VALID(methodDefInstance.arrayElementType) && genericParamPosition == 0)
+                    if (methodDefInstance.UsesArrayElementType(DATATYPE_MVAR, genericParamPosition))
                     {
                         CLR_RT_TypeDef_Instance td;
                         if (!td.InitializeFromIndex(methodDefInstance.arrayElementType))
@@ -4196,6 +4195,81 @@ static HRESULT ArrayElementDiffers(
     return S_OK;
 }
 
+bool CLR_RT_ExecutionEngine::IsBoxedNullableValue(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable)
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    CLR_RT_TypeDescriptor desc{};
+    CLR_RT_GenericTarget target;
+
+    if (FAILED(desc.InitializeFromObject(ref)) || desc.m_reflex.levels > 0 ||
+        desc.m_handlerCls.data != nullable.m_nodes[1].Class.data)
+    {
+        return false;
+    }
+
+    if (nullable.m_nodes[1].ArgCount == 0)
+    {
+        return true;
+    }
+
+    target.m_count = nullable.m_nodeCount - 1;
+    memcpy(target.m_nodes, &nullable.m_nodes[1], target.m_count * sizeof(target.m_nodes[0]));
+
+    return CLR_RT_TypeSystem::MatchGenericArguments(ref, target) != GenericMatch_Different;
+}
+
+HRESULT CLR_RT_ExecutionEngine::UnboxNullable(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    CLR_RT_TypeDef_Instance type{};
+    CLR_RT_TypeDef_Instance valueType{};
+    CLR_RT_TypeSpec_Instance typeSpec{};
+    CLR_RT_HeapBlock result;
+    bool hasValue;
+
+    if (ref.DataType() != DATATYPE_OBJECT)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+    }
+
+    hasValue = ref.Dereference() != nullptr;
+
+    if (hasValue && !IsBoxedNullableValue(ref, nullable))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_CAST);
+    }
+
+    if (!type.InitializeFromIndex(nullable.m_nodes[0].Class) ||
+        !valueType.InitializeFromIndex(nullable.m_nodes[1].Class) || !typeSpec.InitializeFromIndex(nullable.m_self))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+    }
+
+    result.SetObjectReference(nullptr);
+
+    {
+        CLR_RT_ProtectFromGC gc(result);
+
+        NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.NewObject(result, type, &typeSpec));
+
+        if (hasValue)
+        {
+            NANOCLR_CHECK_HRESULT(ref.PerformUnboxing(valueType));
+
+            result.Dereference()[Library_corlib_native_System_Nullable_1::FIELD__value].Assign(ref);
+        }
+
+        result.Dereference()[Library_corlib_native_System_Nullable_1::FIELD__hasValue].SetBoolean(hasValue);
+
+        ref.SetObjectReference(result.Dereference());
+    }
+
+    NANOCLR_NOCLEANUP();
+}
+
 HRESULT CLR_RT_ExecutionEngine::CastToType(
     CLR_RT_HeapBlock &ref,
     CLR_UINT32 tk,
@@ -4257,12 +4331,19 @@ HRESULT CLR_RT_ExecutionEngine::CastToType(
     }
     else
     {
-        if (isInstInstruction == false)
-        {
-            NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_CAST);
-        }
+        const CLR_RT_GenericInstance *nullable;
 
-        ref.SetObjectReference(nullptr);
+        NANOCLR_CHECK_HRESULT(CLR_RT_TypeSystem::GetNullableInstance(assm, tk, caller, nullable));
+
+        if (nullable == nullptr || !IsBoxedNullableValue(ref, *nullable))
+        {
+            if (isInstInstruction == false)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_CAST);
+            }
+
+            ref.SetObjectReference(nullptr);
+        }
     }
 
     NANOCLR_NOCLEANUP();
