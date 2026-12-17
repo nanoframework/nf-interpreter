@@ -1280,6 +1280,186 @@ HRESULT Library_corlib_native_System_String::ConvertToCharArray(
     return ConvertToCharArray(stack.Arg0().RecoverString(), ref, array, startIndex, length);
 }
 
+static bool IsFormattedByToString(CLR_RT_HeapBlock &obj)
+{
+    NanoCLRDataType dt = obj.DataType();
+
+    if (dt == DATATYPE_VALUETYPE)
+    {
+        CLR_RT_TypeDef_Instance inst{};
+
+        if (!inst.InitializeFromIndex(obj.ObjectCls()))
+        {
+            return true;
+        }
+
+        // boxed DateTime and TimeSpan are stored as I8, only the type tells them apart from a number
+        dt = (NanoCLRDataType)inst.target->dataType;
+    }
+
+    return dt != DATATYPE_STRING && (dt < DATATYPE_BOOLEAN || dt > DATATYPE_R8);
+}
+
+static const char *GetNonFiniteText(CLR_RT_HeapBlock &value)
+{
+#if !defined(NANOCLR_EMULATED_FLOATINGPOINT)
+    CLR_UINT64 bits;
+    CLR_UINT64 infinity;
+    CLR_UINT64 sign;
+
+    if (value.DataType() == DATATYPE_R4)
+    {
+        bits = value.NumericByRef().u4;
+        infinity = 0x7F800000;
+        sign = 0x80000000;
+    }
+    else if (value.DataType() == DATATYPE_R8)
+    {
+        bits = (CLR_UINT64)value.NumericByRef().u8;
+        infinity = 0x7FF0000000000000ULL;
+        sign = 0x8000000000000000ULL;
+    }
+    else
+    {
+        return nullptr;
+    }
+
+    if ((bits & infinity) == infinity)
+    {
+        if (bits & ~(infinity | sign))
+        {
+            return "NaN";
+        }
+
+        return (bits & sign) ? "-Infinity" : "Infinity";
+    }
+#else
+    (void)value;
+#endif
+
+    return nullptr;
+}
+
+static TimeFormatter GetTimeFormatter(CLR_RT_HeapBlock &boxed, CLR_INT64 &ticks)
+{
+    TimeFormatter formatter = nullptr;
+
+    if (boxed.DataType() == DATATYPE_VALUETYPE)
+    {
+        CLR_UINT32 cls = boxed.ObjectCls().data;
+
+        if (cls == g_CLR_RT_WellKnownTypes.DateTime.data)
+        {
+            formatter = FormatDateTime;
+        }
+        else if (cls == g_CLR_RT_WellKnownTypes.TimeSpan.data)
+        {
+            formatter = FormatTimeSpan;
+        }
+
+        if (formatter != nullptr)
+        {
+            // both types keep their ticks in field 1
+            ticks = (&boxed)[1].NumericByRef().s8;
+        }
+    }
+
+    return formatter;
+}
+
+// CLR_E_RESTART_EXECUTION: managed call pending. S_OK: the text is already in result.
+static HRESULT CallToString(
+    CLR_RT_StackFrame &stack,
+    CLR_RT_HeapBlock &arg,
+    const char *formatSpec,
+    int formatSpecLength,
+    CLR_RT_HeapBlock &result)
+{
+    NANOCLR_HEADER();
+
+    CLR_RT_TypeDef_Index ownerIndex = g_CLR_RT_WellKnownTypes.Object;
+    CLR_RT_TypeDef_Instance owner{};
+    CLR_RT_MethodDef_Index mdIndex;
+    CLR_RT_MethodDef_Instance md{};
+    const CLR_RECORD_METHODDEF *mdR;
+    CLR_RT_HeapBlock callArgs[2];
+    int numArgs = 0;
+    int numMethods;
+
+    callArgs[0].SetObjectReference(nullptr);
+    callArgs[1].SetObjectReference(nullptr);
+    CLR_RT_ProtectFromGC gc(callArgs[0]);
+
+    mdIndex.Clear();
+
+    if (NANOCLR_INDEX_IS_VALID(g_CLR_RT_WellKnownTypes.IFormattable) &&
+        CLR_RT_ExecutionEngine::IsInstanceOf(arg, g_CLR_RT_WellKnownTypes.IFormattable))
+    {
+        ownerIndex = g_CLR_RT_WellKnownTypes.IFormattable;
+        numArgs = 2;
+    }
+
+    if (!owner.InitializeFromIndex(ownerIndex))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+    }
+
+    mdR = owner.assembly->GetMethodDef(owner.target->firstMethod);
+    numMethods = owner.target->virtualMethodCount + owner.target->instanceMethodCount;
+
+    for (int i = 0; i < numMethods; i++, mdR++)
+    {
+        if (mdR->argumentsCount == numArgs + 1 && !strcmp(owner.assembly->GetString(mdR->name), "ToString"))
+        {
+            mdIndex.Set(owner.Assembly(), owner.target->firstMethod + i);
+            break;
+        }
+    }
+
+    if (!NANOCLR_INDEX_IS_VALID(mdIndex) || !md.InitializeFromIndex(mdIndex))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
+
+#if !CONFIG_NF_FEATURE_SUPPORT_REFLECTION
+    if (numArgs == 0)
+    {
+        CLR_RT_TypeDef_Index cls;
+        CLR_RT_MethodDef_Index mdReal;
+
+        NANOCLR_CHECK_HRESULT(CLR_RT_TypeDescriptor::ExtractTypeIndexFromObject(arg, cls));
+
+        if (g_CLR_RT_EventCache.FindVirtualMethod(cls, md, mdReal, nullptr, &arg) && mdReal.data == mdIndex.data)
+        {
+            char typeName[FORMAT_RESULT_BUFFER_SIZE];
+            char *szBuffer = typeName;
+            size_t iBuffer = FORMAT_RESULT_BUFFER_SIZE - 1;
+            CLR_RT_TypeDescriptor desc{};
+
+            NANOCLR_CHECK_HRESULT(desc.InitializeFromObject(arg));
+            NANOCLR_CHECK_HRESULT(
+                g_CLR_RT_TypeSystem
+                    .BuildTypeName(desc.m_handlerCls, szBuffer, iBuffer, CLR_RT_TypeSystem::TYPENAME_FLAGS_FULL, 0));
+
+            *szBuffer = '\0';
+
+            NANOCLR_SET_AND_LEAVE(CLR_RT_HeapBlock_String::CreateInstance(result, typeName));
+        }
+    }
+#else
+    (void)result;
+#endif
+
+    if (formatSpecLength > 0 && numArgs > 0)
+    {
+        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(callArgs[0], formatSpec, formatSpecLength));
+    }
+
+    NANOCLR_SET_AND_LEAVE(stack.MakeCall(md, &arg, callArgs, numArgs));
+
+    NANOCLR_NOCLEANUP();
+}
+
 HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZARRAY_OBJECT(CLR_RT_StackFrame &stack)
 {
     NANOCLR_HEADER();
@@ -1299,10 +1479,31 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
     args = stack.Arg1().DereferenceArray();
     FAULT_ON_NULL_ARG(args);
 
+    // A managed ToString has returned. m_customState is the number (from 1) of the item it was called for, and the
+    // array at the bottom of the eval stack keeps the text of each item.
+    if (stack.m_customState != 0)
+    {
+        CLR_RT_HeapBlock_Array *texts = stack.m_evalStack[0].DereferenceArray();
+        CLR_RT_HeapBlock *text = (CLR_RT_HeapBlock *)texts->GetElement(stack.m_customState - 1);
+
+        if (stack.TopValue().Dereference() != nullptr)
+        {
+            text->SetObjectReference(stack.TopValue().Dereference());
+        }
+        else
+        {
+            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(*text, ""));
+        }
+
+        stack.PopValue();
+        stack.m_customState = 0;
+    }
+
     // loop twice: first to calculate length, second to format
     for (int pass = 0; pass < 2; pass++)
     {
         int length = 0;
+        int item = 0;
         p = format;
 
         while (*p)
@@ -1381,21 +1582,22 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                 }
 
                 // Parse optional format specifier
-                char formatSpec[64] = {0};
+                const char *formatSpecStart = nullptr;
+                int formatSpecLength = 0;
                 if (*p == ':')
                 {
                     // Skip ':'
                     p++;
-                    int formatSpecLen = 0;
+                    formatSpecStart = p;
 
-                    while (*p && *p != '}' && formatSpecLen < 63)
+                    while (*p && *p != '}')
                     {
-                        formatSpec[formatSpecLen++] = *p++;
+                        p++;
                     }
 
-                    formatSpec[formatSpecLen] = '\0';
+                    formatSpecLength = (int)(p - formatSpecStart);
 
-                    if (formatSpecLen == 0)
+                    if (formatSpecLength == 0)
                     {
                         NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_PARAMETER);
                     }
@@ -1419,55 +1621,88 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                     deref = arg;
                 }
 
+                CLR_INT64 ticks = 0;
+                int timeLength = 0;
+                TimeFormatter formatTime = GetTimeFormatter(*deref, ticks);
+
+                if (formatTime != nullptr)
+                {
+                    NANOCLR_CHECK_HRESULT(formatTime(ticks, formatSpecStart, formatSpecLength, nullptr, timeLength));
+                }
+                else if (deref != arg && IsFormattedByToString(*deref))
+                {
+                    if (stack.TopValuePosition() == 0)
+                    {
+                        stack.PushValueAndClear();
+                    }
+
+                    CLR_RT_HeapBlock &texts = stack.m_evalStack[0];
+
+                    if (texts.Dereference() == nullptr)
+                    {
+                        int maxItems = 0;
+
+                        for (const char *c = format; *c; c++)
+                        {
+                            if (*c == '{')
+                            {
+                                maxItems++;
+                            }
+                        }
+
+                        NANOCLR_CHECK_HRESULT(
+                            CLR_RT_HeapBlock_Array::CreateInstance(texts, maxItems, g_CLR_RT_WellKnownTypes.String));
+                    }
+
+                    CLR_RT_HeapBlock *text = (CLR_RT_HeapBlock *)texts.DereferenceArray()->GetElement(item);
+
+                    if (text->Dereference() == nullptr)
+                    {
+                        hr = CallToString(stack, *arg, formatSpecStart, formatSpecLength, *text);
+
+                        if (hr == CLR_E_RESTART_EXECUTION)
+                        {
+                            stack.m_customState = item + 1;
+                        }
+
+                        NANOCLR_CHECK_HRESULT(hr);
+                    }
+
+                    deref = text->Dereference();
+                }
+                else if (deref->DataType() == DATATYPE_VALUETYPE)
+                {
+                    deref = arg->FixBoxingReference();
+                }
+
+                item++;
+
                 NanoCLRDataType dt = deref->DataType();
 
                 if (pass == 0)
                 {
                     // Pass 0: Calculate length
-                    int argLength = 0;
+                    int argLength = timeLength;
 
                     if (dt == DATATYPE_STRING)
                     {
                         const char *str = deref->StringText();
                         argLength = str ? (int)hal_strlen_s(str) : 0;
                     }
-                    else if (dt == DATATYPE_VALUETYPE)
-                    {
-                        deref = arg->FixBoxingReference();
-                        dt = deref->DataType();
-
-                        if (dt == DATATYPE_BOOLEAN)
-                        {
-                            // "False" is 5 chars
-                            argLength = 5;
-                        }
-                        else if (dt == DATATYPE_CHAR)
-                        {
-                            // single char, up to 4 bytes in UTF-8
-                            argLength = 4;
-                        }
-                        else if (dt >= DATATYPE_I1 && dt <= DATATYPE_R8)
-                        {
-                            // Conservative estimate
-                            argLength = FORMAT_RESULT_BUFFER_SIZE / 2;
-                        }
-                    }
                     else if (dt == DATATYPE_BOOLEAN)
                     {
+                        // "False" is 5 chars
                         argLength = 5;
                     }
                     else if (dt == DATATYPE_CHAR)
                     {
+                        // single char, up to 4 bytes in UTF-8
                         argLength = 4;
                     }
                     else if (dt >= DATATYPE_I1 && dt <= DATATYPE_R8)
                     {
-                        argLength = 64;
-                    }
-                    else
-                    {
-                        // non-primitive object: conservative estimate for type name
-                        argLength = 256;
+                        // Conservative estimate
+                        argLength = FORMAT_RESULT_BUFFER_SIZE / 2;
                     }
 
                     // Account for alignment
@@ -1493,14 +1728,8 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                             argStr = "";
                         }
                     }
-                    else if (dt == DATATYPE_VALUETYPE)
-                    {
-                        deref = arg->FixBoxingReference();
-                        dt = deref->DataType();
-                    }
 
-                    // after unboxing VALUETYPE, or for direct primitive types, dispatch by data type
-                    if (argStr == nullptr)
+                    if (argStr == nullptr && formatTime == nullptr)
                     {
                         if (dt == DATATYPE_BOOLEAN)
                         {
@@ -1518,13 +1747,19 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                             argBuffer[chLen] = '\0';
                             argStr = argBuffer;
                         }
+                        else if ((argStr = GetNonFiniteText(*deref)) != nullptr)
+                        {
+                        }
                         else if (dt >= DATATYPE_I1 && dt <= DATATYPE_R8)
                         {
                             bool isInteger = (dt >= DATATYPE_I1 && dt <= DATATYPE_U8);
                             int len = -1;
 
-                            if (formatSpec[0] != '\0')
+                            if (formatSpecLength > 0)
                             {
+                                char formatSpec[64] = {0};
+                                memcpy(formatSpec, formatSpecStart, formatSpecLength < 63 ? formatSpecLength : 63);
+
                                 char fmtChar;
                                 int precision;
 
@@ -1665,95 +1900,45 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                         }
                         else
                         {
-                            // check if this is a Type/reflection object (Type.ToString() returns the
-                            // represented type's full name, not "System.RuntimeType")
-                            if (deref->DataType() == DATATYPE_REFLECTION)
-                            {
-                                CLR_RT_TypeDef_Instance td{};
-                                CLR_UINT32 levels = 0;
-
-                                if (CLR_RT_ReflectionDef_Index::Convert(*deref, td, &levels))
-                                {
-                                    char *szBuffer = argBuffer;
-                                    size_t iBuffer = FORMAT_RESULT_BUFFER_SIZE - 1;
-
-                                    if (SUCCEEDED(g_CLR_RT_TypeSystem.BuildTypeName(
-                                            td,
-                                            szBuffer,
-                                            iBuffer,
-                                            CLR_RT_TypeSystem::TYPENAME_FLAGS_FULL,
-                                            levels)))
-                                    {
-                                        *szBuffer = '\0';
-                                        argStr = argBuffer;
-                                    }
-                                }
-                            }
-
-                            // fallback: get object's own type name (Object.ToString() default behavior)
-                            if (argStr == nullptr)
-                            {
-                                CLR_RT_TypeDescriptor desc{};
-
-                                if (SUCCEEDED(desc.InitializeFromObject(*arg)))
-                                {
-                                    char *szBuffer = argBuffer;
-                                    size_t iBuffer = FORMAT_RESULT_BUFFER_SIZE - 1;
-
-                                    if (SUCCEEDED(g_CLR_RT_TypeSystem.BuildTypeName(
-                                            desc.m_handlerCls,
-                                            szBuffer,
-                                            iBuffer,
-                                            CLR_RT_TypeSystem::TYPENAME_FLAGS_FULL,
-                                            0)))
-                                    {
-                                        *szBuffer = '\0';
-                                        argStr = argBuffer;
-                                    }
-                                }
-                            }
-
-                            if (argStr == nullptr)
-                            {
-                                argStr = "";
-                            }
+                            // null argument
+                            argStr = "";
                         }
                     }
 
                     // apply alignment and write to output
-                    int argLen = (int)hal_strlen_s(argStr);
+                    int argLen = formatTime != nullptr ? timeLength : (int)hal_strlen_s(argStr);
+
                     int absAlignment = (alignment < 0) ? -alignment : alignment;
+                    int padding = absAlignment > argLen ? absAlignment - argLen : 0;
 
-                    if (absAlignment > argLen)
+                    // Right align - pad left
+                    if (alignment > 0)
                     {
-                        int padding = absAlignment - argLen;
-                        if (alignment > 0)
+                        for (int i = 0; i < padding; i++)
                         {
-                            // Right align - pad left
-                            for (int i = 0; i < padding; i++)
-                            {
-                                output[length++] = ' ';
-                            }
-
-                            memcpy(&output[length], argStr, argLen);
-                            length += argLen;
+                            output[length++] = ' ';
                         }
-                        else
-                        {
-                            // Left align - pad right
-                            memcpy(&output[length], argStr, argLen);
-                            length += argLen;
+                    }
 
-                            for (int i = 0; i < padding; i++)
-                            {
-                                output[length++] = ' ';
-                            }
-                        }
+                    if (formatTime != nullptr)
+                    {
+                        NANOCLR_CHECK_HRESULT(
+                            formatTime(ticks, formatSpecStart, formatSpecLength, &output[length], argLen));
                     }
                     else
                     {
                         memcpy(&output[length], argStr, argLen);
-                        length += argLen;
+                    }
+
+                    length += argLen;
+
+                    // Left align - pad right
+                    if (alignment < 0)
+                    {
+                        for (int i = 0; i < padding; i++)
+                        {
+                            output[length++] = ' ';
+                        }
                     }
                 }
             }
@@ -1792,7 +1977,7 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
         if (pass == 0)
         {
             // after pass 0: allocate string and get pointer
-            CLR_RT_HeapBlock &blkResult = stack.PushValue();
+            CLR_RT_HeapBlock &blkResult = stack.PushValueAndClear();
             CLR_RT_HeapBlock_String *str = CLR_RT_HeapBlock_String::CreateInstance(blkResult, length);
             CHECK_ALLOCATION(str);
             output = (char *)str->StringText();

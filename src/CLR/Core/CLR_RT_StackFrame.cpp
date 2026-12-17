@@ -746,11 +746,24 @@ HRESULT CLR_RT_StackFrame::MakeCall(
         md.InitializeFromIndex(mdReal);
         md.methodSpec = calledMethodSpec;
 
-        if (NANOCLR_INDEX_IS_VALID(ownerContext) && declaring.InitializeFromMethod(md))
+        if (declaring.InitializeFromMethod(md) && declaring.target->genericParamCount > 0)
         {
             CLR_RT_TypeSpec_Instance ownerType{};
 
-            if (ownerType.InitializeFromIndex(ownerContext) && ownerType.genericTypeDef.data == declaring.data)
+            if (!NANOCLR_INDEX_IS_VALID(ownerContext) || !ownerType.InitializeFromIndex(ownerContext) ||
+                ownerType.genericTypeDef.data != declaring.data)
+            {
+                HRESULT recoverHr = CLR_RT_Thread::TryGetReceiverTypeSpec(obj, &declaring, ownerContext);
+
+                NANOCLR_CHECK_HRESULT(recoverHr);
+
+                if (recoverHr != S_OK)
+                {
+                    ownerContext.Clear();
+                }
+            }
+
+            if (NANOCLR_INDEX_IS_VALID(ownerContext))
             {
                 md.m_typeSpecStorage = ownerContext;
                 md.genericType = &md.m_typeSpecStorage;

@@ -5878,6 +5878,7 @@ static const TypeIndexLookup c_TypeIndexLookup[] = {
     TIL("System",                                   "ValueType",                        ValueType),
     TIL("System",                                   "Enum",                             Enum),
     TIL("System",                                   "Nullable`1",                       Nullable),
+    TIL("System",                                   "IFormattable",                     IFormattable),
 
     TIL("System",                                   "AppDomainUnloadedException",       AppDomainUnloadedException),
     TIL("System",                                   "ArgumentNullException",            ArgumentNullException),
@@ -5892,6 +5893,7 @@ static const TypeIndexLookup c_TypeIndexLookup[] = {
     TIL("System",                                   "MissingMethodException",           MissingMethodException),
     TIL("System",                                   "InvalidCastException",             InvalidCastException),
     TIL("System",                                   "FormatException",                  FormatException),
+    TIL("System",                                   "OverflowException",                OverflowException),
     TIL("System",                                   "InvalidOperationException",        InvalidOperationException),
     TIL("System",                                   "NotSupportedException",            NotSupportedException),
     TIL("System",                                   "NotImplementedException",          NotImplementedException),

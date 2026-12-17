@@ -5,120 +5,216 @@
 //
 #include "CorLib.h"
 
+#define MAX_TIMESPAN_MILLISECONDS 922337203685477LL
+#define MAX_TIMESPAN_DAYS         10675199
+
+HRESULT FormatTimeSpan(CLR_INT64 ticks, const char *format, int formatLength, char *dest, int &length)
+{
+    NANOCLR_HEADER();
+
+    if (formatLength > 1 || (formatLength == 1 && *format != 'c' && *format != 't' && *format != 'T'))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
+
+    length = HAL_Time_TimeSpanToStringEx(ticks, dest);
+
+    NANOCLR_NOCLEANUP();
+}
+
+// [-]d or [-][d.]hh:mm[:ss[.fffffff]]
+static HRESULT ParseTimeSpan(const char *p, CLR_INT64 &ticks)
+{
+    NANOCLR_HEADER();
+
+    CLR_UINT32 days = 0;
+    CLR_UINT32 hours = 0;
+    CLR_UINT32 minutes = 0;
+    CLR_UINT32 seconds = 0;
+    CLR_UINT32 fraction = 0;
+    CLR_UINT32 first;
+    CLR_UINT64 magnitude;
+    int fractionDigits = 0;
+    bool negative = false;
+    bool hasDays = false;
+    bool hasSeconds = false;
+
+    SkipWhiteSpace(p);
+
+    if (*p == '-')
+    {
+        negative = true;
+        p++;
+    }
+
+    if (ReadNumber(p, first) == 0)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+    }
+
+    if (*p == '.')
+    {
+        p++;
+        days = first;
+        hasDays = true;
+
+        if (ReadNumber(p, hours) == 0 || *p != ':')
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+        }
+    }
+    else if (*p == ':')
+    {
+        hours = first;
+    }
+    else
+    {
+        days = first;
+    }
+
+    if (*p == ':')
+    {
+        p++;
+
+        if (ReadNumber(p, minutes) == 0)
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+        }
+
+        if (*p == ':')
+        {
+            p++;
+            hasSeconds = true;
+
+            if (ReadNumber(p, seconds) == 0)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+            }
+
+            if (*p == '.')
+            {
+                p++;
+                fractionDigits = ReadFraction(p, fraction);
+
+                if (fractionDigits == 0)
+                {
+                    NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+                }
+            }
+        }
+    }
+
+    SkipWhiteSpace(p);
+
+    if (*p != '\0')
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+    }
+
+    // .NET reads this one as d:hh:mm, which isn't supported
+    if (!hasDays && hasSeconds && hours > 23 && minutes <= 23 && seconds <= 59)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_FORMAT_EXCEPTION);
+    }
+
+    if (days > MAX_TIMESPAN_DAYS || hours > 23 || minutes > 59 || seconds > 59 || fractionDigits > 7)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_OVERFLOW);
+    }
+
+    magnitude = ((CLR_UINT64)days * TIME_CONVERSION__ONEDAY + hours * TIME_CONVERSION__ONEHOUR +
+                 minutes * TIME_CONVERSION__ONEMINUTE + seconds) *
+                    TIME_CONVERSION__TO_SECONDS +
+                fraction;
+
+    // Int64.MinValue has one tick more than Int64.MaxValue
+    if (magnitude > 0x7FFFFFFFFFFFFFFFULL + (negative ? 1 : 0))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_OVERFLOW);
+    }
+
+    ticks = (CLR_INT64)(negative ? 0 - magnitude : magnitude);
+
+    NANOCLR_NOCLEANUP();
+}
+
+HRESULT Library_corlib_native_System_TimeSpan::
+    NativeParse___STATIC__VOID__STRING__BOOLEAN__BYREF_BOOLEAN__BYREF_SystemTimeSpan(CLR_RT_StackFrame &stack)
+{
+    return NativeParse(stack, ParseTimeSpan, GetValuePtr(stack.Arg3()));
+}
+
 HRESULT Library_corlib_native_System_TimeSpan::Equals___BOOLEAN__OBJECT(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
-    NANOCLR_HEADER();
-
-    NANOCLR_CHECK_HRESULT(CompareTo___I4__OBJECT(stack));
-
-    {
-        CLR_RT_HeapBlock &res = stack.TopValue();
-
-        res.SetBoolean(res.NumericByRef().s4 == 0);
-    }
-
-    NANOCLR_NOCLEANUP();
+    return SetResult_Equals(stack, GetValuePtr(stack), g_CLR_RT_WellKnownTypes.TimeSpan, -1);
 }
 
 HRESULT Library_corlib_native_System_TimeSpan::ToString___STRING(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
-    NANOCLR_HEADER();
+    return SetResult_Formatted(stack, FormatTimeSpan, GetValuePtr(stack), false);
+}
 
-    char rgBuffer[128];
-    char *szBuffer = rgBuffer;
-    size_t iBuffer = ARRAYSIZE(rgBuffer);
-    CLR_INT64 *val = GetValuePtr(stack);
-    FAULT_ON_NULL(val);
-
-    HAL_Time_TimeSpanToStringEx(*val, szBuffer, iBuffer);
-
-    NANOCLR_SET_AND_LEAVE(stack.SetResult_String(rgBuffer));
-
-    NANOCLR_NOCLEANUP();
+HRESULT Library_corlib_native_System_TimeSpan::ToString___STRING__STRING(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    return SetResult_Formatted(stack, FormatTimeSpan, GetValuePtr(stack), true);
 }
 
 HRESULT Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
-    NANOCLR_HEADER();
-
-    CLR_RT_HeapBlock *pArgs = &(stack.Arg1());
-    CLR_INT64 *val = GetValuePtr(stack);
-    FAULT_ON_NULL(val);
-
-    ConstructTimeSpan(val, 0, pArgs[0].NumericByRef().s4, pArgs[1].NumericByRef().s4, pArgs[2].NumericByRef().s4, 0);
-
-    NANOCLR_NOCLEANUP();
+    return ConstructTimeSpan(stack, 3);
 }
 
 HRESULT Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
-    NANOCLR_HEADER();
-
-    CLR_RT_HeapBlock *pArgs = &(stack.Arg1());
-    CLR_INT64 *val = GetValuePtr(stack);
-    FAULT_ON_NULL(val);
-
-    ConstructTimeSpan(
-        val,
-        pArgs[0].NumericByRef().s4,
-        pArgs[1].NumericByRef().s4,
-        pArgs[2].NumericByRef().s4,
-        pArgs[3].NumericByRef().s4,
-        0);
-
-    NANOCLR_NOCLEANUP();
+    return ConstructTimeSpan(stack, 4);
 }
 
 HRESULT Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4__I4(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
+    return ConstructTimeSpan(stack, 5);
+}
+
+// (hours, minutes, seconds), (days, hours, minutes, seconds) or (days, hours, minutes, seconds, milliseconds)
+HRESULT Library_corlib_native_System_TimeSpan::ConstructTimeSpan(CLR_RT_StackFrame &stack, int argCount)
+{
     NANOCLR_HEADER();
 
-    CLR_RT_HeapBlock *pArgs = &(stack.Arg1());
+    static const CLR_INT32 c_Multipliers[] =
+        {TIME_CONVERSION__ONEDAY, TIME_CONVERSION__ONEHOUR, TIME_CONVERSION__ONEMINUTE, 1};
+
+    CLR_RT_HeapBlock *pArgs = &stack.Arg1();
+    CLR_INT64 milliseconds = 0;
+    int first = argCount == 3 ? 1 : 0;
+
     CLR_INT64 *val = GetValuePtr(stack);
     FAULT_ON_NULL(val);
 
-    ConstructTimeSpan(
-        val,
-        pArgs[0].NumericByRef().s4,
-        pArgs[1].NumericByRef().s4,
-        pArgs[2].NumericByRef().s4,
-        pArgs[3].NumericByRef().s4,
-        pArgs[4].NumericByRef().s4);
+    for (int i = 0; i < 4 - first; i++)
+    {
+        milliseconds += (CLR_INT64)pArgs[i].NumericByRef().s4 * c_Multipliers[first + i];
+    }
+
+    milliseconds *= 1000;
+
+    if (argCount == 5)
+    {
+        milliseconds += pArgs[4].NumericByRef().s4;
+    }
+
+    if (milliseconds > MAX_TIMESPAN_MILLISECONDS || milliseconds < -MAX_TIMESPAN_MILLISECONDS)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_RANGE);
+    }
+
+    *val = milliseconds * TIME_CONVERSION__TICKUNITS;
 
     NANOCLR_NOCLEANUP();
-}
-
-void Library_corlib_native_System_TimeSpan::ConstructTimeSpan(
-    CLR_INT64 *val,
-    CLR_INT32 days,
-    CLR_INT32 hours,
-    CLR_INT32 minutes,
-    CLR_INT32 seconds,
-    CLR_INT32 msec)
-
-{
-    *val = ((CLR_INT64)days) * TIME_CONVERSION__ONEDAY + hours * TIME_CONVERSION__ONEHOUR +
-           minutes * TIME_CONVERSION__ONEMINUTE + seconds * TIME_CONVERSION__ONESECOND;
-
-    *val *= 1000;
-
-    if ((*val == 0) && (msec == -1))
-    {
-        // this is the edge case for creating a System.Threading.Timeout.InfiniteTimeSpan
-        *val = -1;
-    }
-    else
-    {
-        // remaining situation, just take the milliseconds value as it is and convert to ticks
-        *val += msec;
-    }
-
-    *val *= TIME_CONVERSION__TICKUNITS;
 }
 
 HRESULT Library_corlib_native_System_TimeSpan::CompareTo___I4__OBJECT(CLR_RT_StackFrame &stack)
@@ -126,10 +222,13 @@ HRESULT Library_corlib_native_System_TimeSpan::CompareTo___I4__OBJECT(CLR_RT_Sta
     NATIVE_PROFILE_CLR_CORE();
     NANOCLR_HEADER();
 
-    CLR_RT_HeapBlock const *pRight = stack.Arg1().Dereference();
-
-    if (pRight)
+    if (stack.Arg1().Dereference())
     {
+        if (!IsBoxedValueType(stack.Arg1(), g_CLR_RT_WellKnownTypes.TimeSpan))
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_PARAMETER);
+        }
+
         NANOCLR_SET_AND_LEAVE(Compare___STATIC__I4__SystemTimeSpan__SystemTimeSpan(stack));
     }
 

@@ -492,6 +492,8 @@ struct Library_corlib_native_System_TimeSpan
 
     NANOCLR_NATIVE_DECLARE(Equals___BOOLEAN__OBJECT);
     NANOCLR_NATIVE_DECLARE(ToString___STRING);
+    NANOCLR_NATIVE_DECLARE(ToString___STRING__STRING);
+    NANOCLR_NATIVE_DECLARE(NativeParse___STATIC__VOID__STRING__BOOLEAN__BYREF_BOOLEAN__BYREF_SystemTimeSpan);
     NANOCLR_NATIVE_DECLARE(_ctor___VOID__I4__I4__I4);
     NANOCLR_NATIVE_DECLARE(_ctor___VOID__I4__I4__I4__I4);
     NANOCLR_NATIVE_DECLARE(_ctor___VOID__I4__I4__I4__I4__I4);
@@ -505,13 +507,7 @@ struct Library_corlib_native_System_TimeSpan
     static CLR_INT64 *GetValuePtr(CLR_RT_StackFrame &stack);
     static CLR_INT64 *GetValuePtr(CLR_RT_HeapBlock &ref);
 
-    static void ConstructTimeSpan(
-        CLR_INT64 *val,
-        CLR_INT32 days,
-        CLR_INT32 hours,
-        CLR_INT32 minutes,
-        CLR_INT32 seconds,
-        CLR_INT32 ms);
+    static HRESULT ConstructTimeSpan(CLR_RT_StackFrame &stack, int argCount);
 };
 
 struct Library_corlib_native_System_DateTime
@@ -531,8 +527,11 @@ struct Library_corlib_native_System_DateTime
     NANOCLR_NATIVE_DECLARE(_ctor___VOID__I4__I4__I4__I4__I4__I4__I4);
     NANOCLR_NATIVE_DECLARE(GetDateTimePart___I4__SystemDateTimeDateTimePart);
     NANOCLR_NATIVE_DECLARE(DaysInMonth___STATIC__I4__I4__I4);
-    NANOCLR_NATIVE_DECLARE(GetUtcNowAsTicks___STATIC__I8);
-    NANOCLR_NATIVE_DECLARE(GetTodayAsTicks___STATIC__I8);
+    NANOCLR_NATIVE_DECLARE(Equals___BOOLEAN__OBJECT);
+    NANOCLR_NATIVE_DECLARE(ToString___STRING);
+    NANOCLR_NATIVE_DECLARE(ToString___STRING__STRING);
+    NANOCLR_NATIVE_DECLARE(get_UtcNow___STATIC__SystemDateTime);
+    NANOCLR_NATIVE_DECLARE(get_Today___STATIC__SystemDateTime);
 
     //--//
 
@@ -556,7 +555,6 @@ struct Library_corlib_native_System_Convert
     static double GetDoubleFractionalPart(char *str, int length);
     static int64_t GetIntegerPart(char *str, int length);
     static int64_t GetIntegerFromHexString(char *str);
-    static char *Nano_strptime(const char *buf, const char *fmt, uint64_t *ticks);
 };
 
 struct Library_corlib_native_System_Delegate
@@ -640,13 +638,6 @@ struct Library_corlib_native_System_GC
     NANOCLR_NATIVE_DECLARE(SuppressFinalize___STATIC__VOID__OBJECT);
     NANOCLR_NATIVE_DECLARE(AnyPendingFinalizers___STATIC__BOOLEAN);
     NANOCLR_NATIVE_DECLARE(Run___STATIC__U4__BOOLEAN);
-
-    //--//
-};
-
-struct Library_corlib_native_System_Globalization_DateTimeFormat
-{
-    NANOCLR_NATIVE_DECLARE(FormatDigits___STATIC__STRING__I4__I4);
 
     //--//
 };
