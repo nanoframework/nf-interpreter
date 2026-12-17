@@ -490,12 +490,12 @@ static bool ParseIso8601(const char *&p, SYSTEMTIME &st, CLR_UINT32 &fraction, i
     return true;
 }
 
-static bool IsValidDateTime(const SYSTEMTIME &st)
+static bool IsValidCalendar(const SYSTEMTIME &st)
 {
     signed int daysInMonth;
 
-    if (st.wYear < 1601 || st.wYear > 3000 || st.wMonth < 1 || st.wMonth > 12 || st.wDay < 1 || st.wHour > 23 ||
-        st.wMinute > 59 || st.wSecond > 59 || st.wMilliseconds > 999)
+    if (st.wMonth < 1 || st.wMonth > 12 || st.wDay < 1 || st.wHour > 23 || st.wMinute > 59 || st.wSecond > 59 ||
+        st.wMilliseconds > 999)
     {
         return false;
     }
@@ -566,13 +566,22 @@ static bool TryParseDateTime(const char *p, CLR_INT64 &ticks)
 
     SkipWhiteSpace(p);
 
-    if (*p != '\0' || !IsValidDateTime(st))
+    if (*p != '\0' || !IsValidCalendar(st))
     {
         return false;
     }
 
     CLR_INT64 value = (CLR_INT64)HAL_Time_ConvertFromSystemTimeWithTicks(&st, fraction);
 
+    value -= (CLR_INT64)offsetMinutes * TIME_CONVERSION__ONEMINUTE * TIME_CONVERSION__TO_SECONDS;
+
+    // the range applies to the UTC value, the local year can be just outside of it
+    if (value < 0 || value > MAX_DATETIME_TICKS)
+    {
+        return false;
+    }
+
+    // only RFC 1123 has a weekday, and it has no offset
     if (dayOfWeek >= 0)
     {
         SYSTEMTIME check;
@@ -583,13 +592,6 @@ static bool TryParseDateTime(const char *p, CLR_INT64 &ticks)
         {
             return false;
         }
-    }
-
-    value -= (CLR_INT64)offsetMinutes * TIME_CONVERSION__ONEMINUTE * TIME_CONVERSION__TO_SECONDS;
-
-    if (value < 0 || value > MAX_DATETIME_TICKS)
-    {
-        return false;
     }
 
     ticks = value | s_UTCMask;
@@ -673,28 +675,29 @@ HRESULT Library_corlib_native_System_DateTime::_ctor___VOID__I4__I4__I4__I4__I4_
 
     CLR_RT_HeapBlock *pArg = &(stack.Arg1());
     SYSTEMTIME st;
-    // the SYSTEMTIME fields in order, wDayOfWeek is the third one and isn't an argument
-    unsigned short *fields = (unsigned short *)&st;
-
     NANOCLR_CLEAR(st);
 
     for (int i = 0; i < 7; i++)
     {
         // negative components wrap to large unsigned values
-        CLR_UINT32 value = pArg[i].NumericByRef().u4;
-
-        if (value > 0xFFFF)
+        if (pArg[i].NumericByRef().u4 > 0xFFFF)
         {
             NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_RANGE);
         }
-
-        fields[i < 2 ? i : i + 1] = (unsigned short)value;
     }
+
+    st.wYear = pArg[0].NumericByRef().u2;
+    st.wMonth = pArg[1].NumericByRef().u2;
+    st.wDay = pArg[2].NumericByRef().u2;
+    st.wHour = pArg[3].NumericByRef().u2;
+    st.wMinute = pArg[4].NumericByRef().u2;
+    st.wSecond = pArg[5].NumericByRef().u2;
+    st.wMilliseconds = pArg[6].NumericByRef().u2;
 
     /// Our current supported range is between 1601 and 3000. Years before 1582 requires different calculation (see
     /// explanation in time_decl.h), same way years after 3000 will not hold the simple arithmetic which we are using.
     /// More complex calculations outside these range are not worth the CPU cycle and codesize.
-    if (!IsValidDateTime(st))
+    if (st.wYear < 1601 || st.wYear > 3000 || !IsValidCalendar(st))
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_RANGE);
     }

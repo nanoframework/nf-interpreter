@@ -1761,7 +1761,13 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
                             if (formatSpecLength > 0)
                             {
                                 char formatSpec[64] = {0};
-                                memcpy(formatSpec, formatSpecStart, formatSpecLength < 63 ? formatSpecLength : 63);
+
+                                if (formatSpecLength >= (int)sizeof(formatSpec))
+                                {
+                                    NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_PARAMETER);
+                                }
+
+                                memcpy(formatSpec, formatSpecStart, formatSpecLength);
 
                                 char fmtChar;
                                 int precision;
