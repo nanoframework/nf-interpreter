@@ -13,6 +13,8 @@ Getting started guides and build instructions can also be found at the documenta
 
 On ESP32 targets with SmartConfig support, enabling the SmartConfig option starts ESPTouch provisioning when the station opens without an SSID configured for automatic connection. Use an ESPTouch-compatible app on the same 2.4 GHz network to send the credentials. The firmware saves them and enables automatic reconnection for subsequent boots.
 
+The saved SSID is limited to 31 bytes and the password to 63 bytes, including any multibyte UTF-8 characters. Longer credentials are rejected and are not saved or used to connect; the failure is logged.
+
 A saved SSID with automatic connection enabled takes priority over SmartConfig. To provision again, clear the saved SSID and enable SmartConfig in the wireless configuration. Provisioning stops after the ESPTouch acknowledgement, when Wi-Fi is deinitialized, or on a CLR soft reboot.
 
 ## Camera and PWM resources
