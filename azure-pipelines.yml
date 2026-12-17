@@ -1144,7 +1144,7 @@ jobs:
     strategy:
       matrix:
         macOS_arm64:
-          vmImage: 'macos-14'
+          vmImage: 'macOS-15'
           POSIX_RID: osx-arm64
         macOS_x64:
           vmImage: 'macOS-latest'
@@ -1254,11 +1254,12 @@ jobs:
           cmake -S targets/posix -B build/posix -G Ninja \
             -DBUILD_VERSION=$(NBGV_VersionMajor).$(NBGV_VersionMinor).$(NBGV_BuildNumber).$(TARGET_BUILD_COUNTER) \
             -DNANO_POSIX_ARCH=${NANO_ARCH} \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 \
             -DNANO_POSIX_ENABLE_SMOKE=ON \
             ${TOOLCHAIN_ARG}
           cmake --build build/posix
           # Smoke-run the test binary only when its architecture matches the runner.
-          # For cross-compiled builds (e.g. osx-x64 on an arm64 agent) we skip the run
+          # For cross-compiled builds (e.g. osx-arm64 on an x86_64 agent) we skip the run
           # but the library artifact is still staged and published.
           case "$(uname -m)" in
             arm64|aarch64) HOST_CANONICAL=arm64  ;;
