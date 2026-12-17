@@ -149,10 +149,7 @@ bool GetWirelessConfig(int index, HAL_Configuration_Wireless80211 **wirelessConf
 
     HAL_Configuration_NetworkInterface networkConfiguration;
 
-    if (!ConfigurationManager_GetConfigurationBlock(
-            &networkConfiguration,
-            DeviceConfigurationOption_Network,
-            index) ||
+    if (!ConfigurationManager_GetConfigurationBlock(&networkConfiguration, DeviceConfigurationOption_Network, index) ||
         networkConfiguration.InterfaceType != NetworkInterfaceType_Wireless80211)
     {
         return false;

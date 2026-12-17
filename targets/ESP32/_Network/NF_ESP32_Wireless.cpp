@@ -296,9 +296,8 @@ esp_err_t NF_ESP32_Wireless_Start_Connect(HAL_Configuration_Wireless80211 *confi
     }
 
     // set flag
-    NF_ESP32_IsToConnect =
-        (config->Options & Wireless80211Configuration_ConfigurationOptions_AutoConnect) ==
-        Wireless80211Configuration_ConfigurationOptions_AutoConnect;
+    NF_ESP32_IsToConnect = (config->Options & Wireless80211Configuration_ConfigurationOptions_AutoConnect) ==
+                           Wireless80211Configuration_ConfigurationOptions_AutoConnect;
 
     // call disconnect to be sure that connect event is raised again
     esp_wifi_disconnect();
