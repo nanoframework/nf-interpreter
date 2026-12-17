@@ -80,9 +80,6 @@
     <ClCompile Include="corlib_native_System_Globalization_CultureInfo.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="corlib_native_System_Globalization_DateTimeFormat.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="corlib_native_System_Number.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

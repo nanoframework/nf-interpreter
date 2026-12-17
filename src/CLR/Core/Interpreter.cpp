@@ -1067,7 +1067,7 @@ static bool IsOtherInstantiation(const CLR_RT_TypeSpec_Index *calleeTs, const CL
            calleeInst.genericTypeDef.data == callerInst.genericTypeDef.data;
 }
 
-static HRESULT TryGetReceiverTypeSpec(
+HRESULT CLR_RT_Thread::TryGetReceiverTypeSpec(
     const CLR_RT_HeapBlock *obj,
     const CLR_RT_TypeDef_Index *requiredDef,
     CLR_RT_TypeSpec_Index &receiverTypeSpec)

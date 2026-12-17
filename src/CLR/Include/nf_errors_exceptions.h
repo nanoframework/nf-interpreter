@@ -103,6 +103,7 @@ typedef int HRESULT;
 #define CLR_E_MISSING_METHOD                            MAKE_HRESULT(SEVERITY_ERROR, 0x2E00, 0x0000)
 
 #define CLR_E_DIVIDE_BY_ZERO                            MAKE_HRESULT(SEVERITY_ERROR, 0x3100, 0x0000)
+#define CLR_E_OVERFLOW                                  MAKE_HRESULT(SEVERITY_ERROR, 0x3200, 0x0000)
 
 #define CLR_E_BUSY                                      MAKE_HRESULT(SEVERITY_ERROR, 0x3300, 0x0000)
 

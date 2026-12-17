@@ -56,10 +56,13 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_Convert::NativeToInt64___STATIC__I8__STRING__BOOLEAN__I8__I8__I4__BOOLEAN__BYREF_BOOLEAN,
     Library_corlib_native_System_Convert::ToBase64String___STATIC__STRING__SZARRAY_U1__I4__I4__BOOLEAN,
     Library_corlib_native_System_DateTime::DaysInMonth___STATIC__I4__I4__I4,
+    Library_corlib_native_System_DateTime::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_DateTime::GetDateTimePart___I4__SystemDateTimeDateTimePart,
-    Library_corlib_native_System_DateTime::GetTodayAsTicks___STATIC__I8,
-    Library_corlib_native_System_DateTime::GetUtcNowAsTicks___STATIC__I8,
+    Library_corlib_native_System_DateTime::ToString___STRING,
+    Library_corlib_native_System_DateTime::ToString___STRING__STRING,
     Library_corlib_native_System_DateTime::_ctor___VOID__I4__I4__I4__I4__I4__I4__I4,
+    Library_corlib_native_System_DateTime::get_Today___STATIC__SystemDateTime,
+    Library_corlib_native_System_DateTime::get_UtcNow___STATIC__SystemDateTime,
     Library_corlib_native_System_Delegate::Combine___STATIC__SystemDelegate__SystemDelegate__SystemDelegate,
     Library_corlib_native_System_Delegate::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_Delegate::GetInvocationList___SZARRAY_SystemDelegate,
@@ -85,7 +88,6 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_GC::SuppressFinalize___STATIC__VOID__OBJECT,
     Library_corlib_native_System_Globalization_CultureInfo::get_CurrentUICultureInternal___STATIC__SystemGlobalizationCultureInfo,
     Library_corlib_native_System_Globalization_CultureInfo::set_CurrentUICultureInternal___STATIC__VOID__SystemGlobalizationCultureInfo,
-    Library_corlib_native_System_Globalization_DateTimeFormat::FormatDigits___STATIC__STRING__I4__I4,
     Library_corlib_native_System_Guid::GenerateNewGuid___STATIC__SZARRAY_U1,
     Library_corlib_native_System_MathInternal::Abs___STATIC__I4__I4,
     Library_corlib_native_System_MulticastDelegate::op_Equality___STATIC__BOOLEAN__SystemMulticastDelegate__SystemMulticastDelegate,
@@ -249,7 +251,9 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_TimeSpan::Compare___STATIC__I4__SystemTimeSpan__SystemTimeSpan,
     Library_corlib_native_System_TimeSpan::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_TimeSpan::Equals___STATIC__BOOLEAN__SystemTimeSpan__SystemTimeSpan,
+    Library_corlib_native_System_TimeSpan::NativeParse___STATIC__VOID__STRING__BOOLEAN__BYREF_BOOLEAN__BYREF_SystemTimeSpan,
     Library_corlib_native_System_TimeSpan::ToString___STRING,
+    Library_corlib_native_System_TimeSpan::ToString___STRING__STRING,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4__I4,
@@ -341,10 +345,13 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_Convert::NativeToInt64___STATIC__I8__STRING__BOOLEAN__I8__I8__I4__BOOLEAN__BYREF_BOOLEAN,
     Library_corlib_native_System_Convert::ToBase64String___STATIC__STRING__SZARRAY_U1__I4__I4__BOOLEAN,
     Library_corlib_native_System_DateTime::DaysInMonth___STATIC__I4__I4__I4,
+    Library_corlib_native_System_DateTime::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_DateTime::GetDateTimePart___I4__SystemDateTimeDateTimePart,
-    Library_corlib_native_System_DateTime::GetTodayAsTicks___STATIC__I8,
-    Library_corlib_native_System_DateTime::GetUtcNowAsTicks___STATIC__I8,
+    Library_corlib_native_System_DateTime::ToString___STRING,
+    Library_corlib_native_System_DateTime::ToString___STRING__STRING,
     Library_corlib_native_System_DateTime::_ctor___VOID__I4__I4__I4__I4__I4__I4__I4,
+    Library_corlib_native_System_DateTime::get_Today___STATIC__SystemDateTime,
+    Library_corlib_native_System_DateTime::get_UtcNow___STATIC__SystemDateTime,
     Library_corlib_native_System_Delegate::Combine___STATIC__SystemDelegate__SystemDelegate__SystemDelegate,
     Library_corlib_native_System_Delegate::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_Delegate::Remove___STATIC__SystemDelegate__SystemDelegate__SystemDelegate,
@@ -367,7 +374,6 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_GC::SuppressFinalize___STATIC__VOID__OBJECT,
     Library_corlib_native_System_Globalization_CultureInfo::get_CurrentUICultureInternal___STATIC__SystemGlobalizationCultureInfo,
     Library_corlib_native_System_Globalization_CultureInfo::set_CurrentUICultureInternal___STATIC__VOID__SystemGlobalizationCultureInfo,
-    Library_corlib_native_System_Globalization_DateTimeFormat::FormatDigits___STATIC__STRING__I4__I4,
     Library_corlib_native_System_Guid::GenerateNewGuid___STATIC__SZARRAY_U1,
     Library_corlib_native_System_MathInternal::Abs___STATIC__I4__I4,
     Library_corlib_native_System_MulticastDelegate::op_Equality___STATIC__BOOLEAN__SystemMulticastDelegate__SystemMulticastDelegate,
@@ -473,7 +479,9 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_TimeSpan::Compare___STATIC__I4__SystemTimeSpan__SystemTimeSpan,
     Library_corlib_native_System_TimeSpan::Equals___BOOLEAN__OBJECT,
     Library_corlib_native_System_TimeSpan::Equals___STATIC__BOOLEAN__SystemTimeSpan__SystemTimeSpan,
+    Library_corlib_native_System_TimeSpan::NativeParse___STATIC__VOID__STRING__BOOLEAN__BYREF_BOOLEAN__BYREF_SystemTimeSpan,
     Library_corlib_native_System_TimeSpan::ToString___STRING,
+    Library_corlib_native_System_TimeSpan::ToString___STRING__STRING,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4,
     Library_corlib_native_System_TimeSpan::_ctor___VOID__I4__I4__I4__I4__I4,
@@ -494,11 +502,11 @@ const CLR_RT_NativeAssemblyData g_CLR_AssemblyNative_mscorlib =
 
 #if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0x272B0DC7,
+    0x7CBCD923,
 
 #elif !CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0x098B9A34,
+    0x9EC92BE1,
 
 #else
 #error "CONFIG_NF_FEATURE_SUPPORT_REFLECTION has to be define either TRUE or FALSE. Check the build options."

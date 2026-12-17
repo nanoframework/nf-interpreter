@@ -27,6 +27,7 @@ static const ExceptionLookup c_ExceptionLookup[] = {
     EL(CLR_E_FORMAT_EXCEPTION, FormatException),
     EL(CLR_E_INVALID_OPERATION, InvalidOperationException),
     EL(CLR_E_NOT_SUPPORTED, NotSupportedException),
+    EL(CLR_E_OVERFLOW, OverflowException),
     EL(CLR_E_NOTIMPL, NotImplementedException),
     EL(CLR_E_NULL_REFERENCE, NullReferenceException),
     EL(CLR_E_OUT_OF_MEMORY, OutOfMemoryException),

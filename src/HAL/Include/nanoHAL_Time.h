@@ -115,13 +115,40 @@ extern "C"
     uint64_t HAL_Time_ConvertFromSystemTimeWithTicks(const SYSTEMTIME *systemTime, const uint32_t extraTicks);
 
     /// APIs to convert between types
-    bool HAL_Time_TimeSpanToStringEx(const int64_t &ticks, char *&buf, size_t &len);
+
+    /// <summary>
+    /// Writes the invariant constant ("c") format of a TimeSpan, without a terminator.
+    /// </summary>
+    /// <param name="ticks">TimeSpan in 100ns units.</param>
+    /// <param name="dest">Destination buffer, or nullptr to only measure.</param>
+    /// <returns>Length of the text.</returns>
+    int HAL_Time_TimeSpanToStringEx(int64_t ticks, char *dest);
+
     const char *HAL_Time_CurrentDateTimeToString();
 
     uint64_t CPU_MillisecondsToTicks(uint64_t ticks);
 
 #ifdef __cplusplus
 }
+
+// Writes formatted text. With a null destination it only measures.
+struct nanoTextWriter
+{
+    char *m_dest;
+    int m_length;
+
+    void Write(char c)
+    {
+        if (m_dest != nullptr)
+        {
+            m_dest[m_length] = c;
+        }
+
+        m_length++;
+    }
+
+    void Write(uint32_t value, int minDigits);
+};
 #endif
 
 #endif // NANOHAL_TIME_H

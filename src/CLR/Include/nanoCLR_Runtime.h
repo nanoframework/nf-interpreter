@@ -1719,6 +1719,7 @@ struct CLR_RT_WellKnownTypes
     CLR_RT_TypeDef_Index ValueType;
     CLR_RT_TypeDef_Index Enum;
     CLR_RT_TypeDef_Index Nullable;
+    CLR_RT_TypeDef_Index IFormattable;
 
     CLR_RT_TypeDef_Index AppDomainUnloadedException;
     CLR_RT_TypeDef_Index ArgumentNullException;
@@ -1735,6 +1736,7 @@ struct CLR_RT_WellKnownTypes
     CLR_RT_TypeDef_Index InvalidOperationException;
     CLR_RT_TypeDef_Index InvalidCastException;
     CLR_RT_TypeDef_Index FormatException;
+    CLR_RT_TypeDef_Index OverflowException;
     CLR_RT_TypeDef_Index NotSupportedException;
     CLR_RT_TypeDef_Index NotImplementedException;
     CLR_RT_TypeDef_Index NullReferenceException;
@@ -3920,6 +3922,10 @@ struct CLR_RT_Thread : public CLR_RT_ObjectToEvent_Destination // EVENT HEAP - N
     static void ProtectFromGCCallback(void *state);
 
     static HRESULT Execute_DelegateInvoke(CLR_RT_StackFrame &stack);
+    static HRESULT TryGetReceiverTypeSpec(
+        const CLR_RT_HeapBlock *obj,
+        const CLR_RT_TypeDef_Index *requiredDef,
+        CLR_RT_TypeSpec_Index &receiverTypeSpec);
     static HRESULT Execute_IL(CLR_RT_StackFrame &stack);
 
     //--//
