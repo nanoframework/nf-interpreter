@@ -42,7 +42,7 @@ uint64_t HAL_Time_CurrentDateTime(bool datePartOnly)
 {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
-    
+
     // Offset between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01)
     // in 100-nanosecond units. TIME_UNIX_EPOCH_AS_TICKS is defined in nanoHAL_Time.h.
     uint64_t ticks = TIME_UNIX_EPOCH_AS_TICKS + static_cast<uint64_t>(ts.tv_sec) * 10000000ULL +
