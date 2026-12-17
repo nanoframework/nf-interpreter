@@ -19,6 +19,7 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
     const CLR_RT_MethodDef_Instance *callInstPtr = &callInst;
     CLR_UINT32 sizeLocals;
     CLR_UINT32 sizeEvalStack;
+    CLR_RT_MethodHandler impl = nullptr;
 
 #if defined(PLATFORM_WINDOWS_EMULATOR)
     if (s_CLR_RT_fTrace_SimulateSpeed > c_CLR_RT_Trace_None)
@@ -44,6 +45,26 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
     //--//
 
     caller = th->CurrentFrame();
+
+    //--//
+
+    // fail before allocating: a frame that isn't linked to a thread stays in the heap and crashes compaction
+    if (!(md->flags & CLR_RECORD_METHODDEF::MD_DelegateInvoke))
+    {
+        if (md->flags & CLR_RECORD_METHODDEF::MD_Native)
+        {
+            // rva holds the native slot index for native methods
+            if (assm->nativeCode == nullptr || md->rva >= assm->nativeCodeCount ||
+                (impl = assm->nativeCode[md->rva]) == nullptr)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+            }
+        }
+        else if (md->rva == CLR_EmptyIndex)
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+        }
+    }
 
     //--//
 
@@ -142,8 +163,6 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
 #if defined(ENABLE_NATIVE_PROFILER)
         stack->m_fNativeProfiled = stack->m_owningThread->m_fNativeProfiled;
 #endif
-        CLR_RT_MethodHandler impl;
-
 #if defined(NANOCLR_APPDOMAINS)
         stack->m_appDomain = g_CLR_RT_ExecutionEngine.GetCurrentAppDomain();
 #endif
@@ -157,13 +176,6 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
         }
         else if (md->flags & CLR_RECORD_METHODDEF::MD_Native)
         {
-            // rva holds the native slot index for native methods
-            if (assm->nativeCode == nullptr || md->rva >= assm->nativeCodeCount ||
-                (impl = assm->nativeCode[md->rva]) == nullptr)
-            {
-                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
-            }
-
             stack->m_nativeMethod = impl;
 
             stack->m_flags = CLR_RT_StackFrame::c_MethodKind_Native;
@@ -173,9 +185,6 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
         else
         {
             stack->m_nativeMethod = (CLR_RT_MethodHandler)CLR_RT_Thread::Execute_IL;
-
-            if (md->rva == CLR_EmptyIndex)
-                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
 
             stack->m_flags = CLR_RT_StackFrame::c_MethodKind_Interpreted;
             stack->m_IPstart = assm->GetByteCode(md->rva);
