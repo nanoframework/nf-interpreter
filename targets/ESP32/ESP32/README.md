@@ -9,6 +9,12 @@ Getting started guides and build instructions can also be found at the documenta
 - [Build instructions](https://docs.nanoframework.net/content/building/build-esp32.html)
 - [Getting started with managed code (C#)](https://docs.nanoframework.net/content/getting-started-guides/getting-started-managed.html)
 
+## Wi-Fi provisioning
+
+On ESP32 targets with SmartConfig support, enabling the SmartConfig option starts ESPTouch provisioning when the station opens without an SSID configured for automatic connection. Use an ESPTouch-compatible app on the same 2.4 GHz network to send the credentials. The firmware saves them and enables automatic reconnection for subsequent boots.
+
+A saved SSID with automatic connection enabled takes priority over SmartConfig. To provision again, clear the saved SSID and enable SmartConfig in the wireless configuration. Provisioning stops after the ESPTouch acknowledgement, when Wi-Fi is deinitialized, or on a CLR soft reboot.
+
 ## Camera and PWM resources
 
 The camera clock reserves low-speed LEDC timer 3 and channel 7 while the camera is
