@@ -205,8 +205,7 @@ bool ConfigStorage_DeleteFile(DeviceConfigurationOption configuration, uint32_t 
 //
 bool ConfigStorage_CloseFile(FILE *handle)
 {
-    fclose(handle);
-    return true;
+    return fclose(handle) == 0;
 }
 
 //

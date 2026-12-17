@@ -111,7 +111,10 @@ bool StoreConfigBlock(
             writeSize,
             (int)result);
 #endif
-        ConfigStorage_CloseFile(fileHandle);
+        if (!ConfigStorage_CloseFile(fileHandle))
+        {
+            result = false;
+        }
     }
 
     return result;
@@ -141,7 +144,10 @@ bool AppendConfigBlock(
             (int)result);
 #endif
 
-        ConfigStorage_CloseFile(fileHandle);
+        if (!ConfigStorage_CloseFile(fileHandle))
+        {
+            result = false;
+        }
     }
 
     return result;
