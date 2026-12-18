@@ -170,13 +170,6 @@ steps:
 
           Set-PipelineVariable 'NBGV_NuGetPackageVersion' $clrVersion
 
-          $tag = "$env:TARGETPUBLISHNAME clr $clrVersion"
-
-          if ($null -ne $booter) { $tag += " booter $booterVersion" }
-          if ($null -ne $mcuboot) { $tag += " mcuboot $mcubootVersion" }
-
-          Write-Host "$("##vso[build.addbuildtag]")$tag"
-
           Write-Host "*** FIRMWARE VERSION IS: $firmwareVersion ***"
           Write-Host "*** nanoCLR VERSION IS: $clrVersion ***"
           Write-Host "*** nanoBooter VERSION IS: $booterVersion ***"

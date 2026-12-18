@@ -64,3 +64,28 @@ steps:
         }
       errorActionPreference: "stop"
       failOnStderr: true
+
+  # tag the run with the versions of the images this target actually builds: CLR, nanoBooter/nanoMCUboot
+  - task: PowerShell@2
+    condition: and(succeeded(), ne(variables['NANOCLR_PACKAGE_VERSION'], ''))
+    displayName: Tag build with image versions
+    inputs:
+      targetType: "inline"
+      script: |
+        $buildDirectory = "${{ parameters.buildDirectory }}"
+        $hasBooter = Test-Path "$buildDirectory/nanoBooter.bin"
+        $hasMcuboot = Test-Path "$buildDirectory/nanoMcubooter.bin"
+
+        if ($hasBooter -and $hasMcuboot)
+        {
+            throw "Both nanoBooter and nanoMCUboot were built for $env:TARGETPUBLISHNAME"
+        }
+
+        $tag = "$env:TARGETPUBLISHNAME clr $env:NANOCLR_VERSION"
+
+        if ($hasBooter) { $tag += " booter $env:NANOBOOTER_VERSION" }
+        if ($hasMcuboot) { $tag += " mcuboot $env:NANOMCUBOOT_VERSION" }
+
+        Write-Host "$("##vso[build.addbuildtag]")$tag"
+      errorActionPreference: "stop"
+      failOnStderr: true
