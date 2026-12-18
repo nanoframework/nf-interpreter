@@ -42,6 +42,12 @@ extern "C"
         bool isWrite,
         bool isAppend);
 
+    bool ConfigStorage_StoreFileAtomic(
+        DeviceConfigurationOption configuration,
+        uint32_t configurationIndex,
+        uint8_t *pData,
+        size_t writeSize);
+
     //
     //  ConfigStorage_CloseFile - Close opened file / NVS system
     //

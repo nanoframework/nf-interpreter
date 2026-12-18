@@ -96,26 +96,15 @@ bool StoreConfigBlock(
     void *configBlock,
     size_t writeSize)
 {
-    bool result = false;
-    FILE *fileHandle;
-
-    fileHandle = ConfigStorage_OpenFile(configType, configurationIndex, true, false);
-    if (fileHandle != NULL)
-    {
-        result = ConfigStorage_WriteFile(fileHandle, (uint8_t *)configBlock, writeSize);
+    bool result = ConfigStorage_StoreFileAtomic(configType, configurationIndex, (uint8_t *)configBlock, writeSize);
 #ifdef DEBUG_CONFIG
-        ets_printf(
-            "store type %d index %d, length %d result %d\n",
-            (int)configType,
-            configurationIndex,
-            writeSize,
-            (int)result);
+    ets_printf(
+        "store type %d index %d, length %d result %d\n",
+        (int)configType,
+        configurationIndex,
+        writeSize,
+        (int)result);
 #endif
-        if (!ConfigStorage_CloseFile(fileHandle))
-        {
-            result = false;
-        }
-    }
 
     return result;
 }
