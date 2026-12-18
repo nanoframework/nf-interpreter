@@ -382,7 +382,7 @@ void CLR_PRF_Profiler::DumpObject(CLR_RT_HeapBlock *ptr)
 
                 DumpSingleReference(th->m_dlg);
                 DumpSingleReference(th->m_currentException.Dereference());
-            DumpSingleReference(th->m_threadSlot.Dereference());
+                DumpSingleReference(th->m_threadSlot.Dereference());
 
                 for (int i = 0; i < th->m_nestedExceptionsPos; i++)
                 {

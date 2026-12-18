@@ -85,9 +85,10 @@ HRESULT Library_corlib_native_System_Exception::get_StackTrace___STRING(CLR_RT_S
     {
         if (pStackTrace->m_md.data == 0)
         {
-            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(
-                *pBlkString,
-                "--- End of stack trace from previous location ---\r\n"));
+            NANOCLR_CHECK_HRESULT(
+                CLR_RT_HeapBlock_String::CreateInstance(
+                    *pBlkString,
+                    "--- End of stack trace from previous location ---\r\n"));
         }
         else
         {

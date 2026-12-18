@@ -33,10 +33,11 @@ HRESULT Library_corlib_native_System_Threading_Thread::_ctor___VOID__SystemThrea
     pThis[FIELD___id].NumericByRef().s4 = g_CLR_RT_ExecutionEngine.GetNextThreadId();
 
 #if defined(NANOCLR_APPDOMAINS)
-    NANOCLR_CHECK_HRESULT(CLR_RT_ObjectToEvent_Source::CreateInstance(
-        g_CLR_RT_ExecutionEngine.GetCurrentAppDomain(),
-        *pThis,
-        pThis[FIELD___appDomain]));
+    NANOCLR_CHECK_HRESULT(
+        CLR_RT_ObjectToEvent_Source::CreateInstance(
+            g_CLR_RT_ExecutionEngine.GetCurrentAppDomain(),
+            *pThis,
+            pThis[FIELD___appDomain]));
     NANOCLR_NOCLEANUP();
 #else
     NANOCLR_NOCLEANUP_NOLABEL();
@@ -500,10 +501,11 @@ HRESULT Library_corlib_native_System_Threading_Thread::get_CurrentThread___STATI
     NANOCLR_CHECK_HRESULT(CLR_RT_ObjectToEvent_Source::CreateInstance(thread, *pRes, pRes[FIELD___thread]));
 
 #if defined(NANOCLR_APPDOMAINS)
-    NANOCLR_CHECK_HRESULT(CLR_RT_ObjectToEvent_Source::CreateInstance(
-        g_CLR_RT_ExecutionEngine.GetCurrentAppDomain(),
-        *pRes,
-        pRes[FIELD___appDomain]));
+    NANOCLR_CHECK_HRESULT(
+        CLR_RT_ObjectToEvent_Source::CreateInstance(
+            g_CLR_RT_ExecutionEngine.GetCurrentAppDomain(),
+            *pRes,
+            pRes[FIELD___appDomain]));
 #endif
 
     NANOCLR_NOCLEANUP();

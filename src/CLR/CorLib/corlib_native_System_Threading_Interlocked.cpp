@@ -127,8 +127,8 @@ HRESULT Library_corlib_native_System_Threading_Interlocked::
     return ExchangeReference(stack, &stack.Arg2());
 }
 
-HRESULT Library_corlib_native_System_Threading_Interlocked::Exchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE(
-    CLR_RT_StackFrame &stack)
+HRESULT Library_corlib_native_System_Threading_Interlocked::
+    Exchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE(CLR_RT_StackFrame &stack)
 {
     NATIVE_PROFILE_CLR_CORE();
     return ExchangeReference(stack, nullptr);
