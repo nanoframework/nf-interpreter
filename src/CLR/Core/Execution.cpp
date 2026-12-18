@@ -2698,9 +2698,61 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                     if (methodDefInstance.genericType && NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
                         methodDefInstance.genericType->data != CLR_EmptyToken)
                     {
-                        // method is generic, it can only use class from method's class generic parameters
-                        genericInstance.InitializeFromIndex(*methodDefInstance.genericType);
-                        foundGenericTypeSpec = true;
+                        CLR_RT_TypeSpec_Instance localRow;
+
+                        if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex) &&
+                            localRow.InitializeFromIndex(genericTSIndex))
+                        {
+                            CLR_RT_TypeSpec_Instance ownerInstance;
+                            bool reuseOwner = false;
+
+                            if ((localRow.target->flags & CLR_RECORD_TYPESPEC::TS_OverOwnParameters) != 0 &&
+                                ownerInstance.InitializeFromIndex(*methodDefInstance.genericType))
+                            {
+                                CLR_RT_SignatureParser ownerClassParser;
+                                CLR_RT_SignatureParser localClassParser;
+                                CLR_RT_SignatureParser::Element ownerClass;
+                                CLR_RT_SignatureParser::Element localClass;
+
+                                ownerClassParser.Initialize_TypeSpec(ownerInstance);
+                                localClassParser.Initialize_LocalVar(assembly, typeSpecSignature);
+
+                                reuseOwner = SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                             SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                             ownerClass.Class.data == localClass.Class.data;
+                            }
+
+                            if (reuseOwner)
+                            {
+                                genericInstance.InitializeFromIndex(*methodDefInstance.genericType);
+                                foundGenericTypeSpec = true;
+                            }
+                            else
+                            {
+                                HRESULT closeResult = S_OK;
+
+                                CLR_RT_GenericInstance *closed = CLR_RT_TypeSystem::FindOrCreateGenericInstance(
+                                    localRow,
+                                    methodDefInstance.genericType,
+                                    &methodDefInstance,
+                                    &closeResult,
+                                    !NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec)
+                                        ? &methodDefInstance.arrayElementType
+                                        : nullptr);
+
+                                if (closed != nullptr)
+                                {
+                                    genericInstance.InitializeFromIndex(closed->m_self);
+                                    foundGenericTypeSpec = true;
+                                }
+                                else if (closeResult == CLR_E_OUT_OF_MEMORY)
+                                {
+                                    NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_MEMORY);
+                                }
+                            }
+                        }
                     }
                     else
                     {
