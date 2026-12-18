@@ -111,6 +111,7 @@ set(NF_CoreCLR_SRCS
     corlib_native_System_Reflection_Binder.cpp
     corlib_native_System_Reflection_MemberInfo.cpp
     corlib_native_System_Runtime_CompilerServices_RuntimeHelpers.cpp
+    corlib_native_System_Runtime_ExceptionServices_ExceptionDispatchInfo.cpp
     corlib_native_System_Runtime_Remoting_RemotingServices.cpp
     corlib_native_System_String.cpp
     corlib_native_System_Threading_AutoResetEvent.cpp

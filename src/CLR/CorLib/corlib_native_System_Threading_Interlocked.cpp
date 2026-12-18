@@ -94,3 +94,49 @@ HRESULT Library_corlib_native_System_Threading_Interlocked::CompareExchange___ST
     }
     NANOCLR_NOCLEANUP();
 }
+
+static HRESULT ExchangeReference(CLR_RT_StackFrame &stack, const CLR_RT_HeapBlock *comparand)
+{
+    NANOCLR_HEADER();
+    {
+        CLR_RT_HeapBlock current;
+
+        NANOCLR_CHECK_HRESULT(current.LoadFromReference(stack.Arg0()));
+
+        stack.PushValueAndAssign(current);
+
+        if (comparand == nullptr || CLR_RT_HeapBlock::ObjectsEqual(current, *comparand, true))
+        {
+            NANOCLR_CHECK_HRESULT(stack.Arg1().StoreToReference(stack.Arg0(), 0));
+        }
+    }
+    NANOCLR_NOCLEANUP();
+}
+
+HRESULT Library_corlib_native_System_Threading_Interlocked::Exchange___STATIC__OBJECT__BYREF_OBJECT__OBJECT(
+    CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    return ExchangeReference(stack, nullptr);
+}
+
+HRESULT Library_corlib_native_System_Threading_Interlocked::
+    CompareExchange___STATIC__OBJECT__BYREF_OBJECT__OBJECT__OBJECT(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    return ExchangeReference(stack, &stack.Arg2());
+}
+
+HRESULT Library_corlib_native_System_Threading_Interlocked::
+    Exchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    return ExchangeReference(stack, nullptr);
+}
+
+HRESULT Library_corlib_native_System_Threading_Interlocked::
+    CompareExchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE__GENERICTYPE(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    return ExchangeReference(stack, &stack.Arg2());
+}

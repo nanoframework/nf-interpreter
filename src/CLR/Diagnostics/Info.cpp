@@ -1407,9 +1407,16 @@ void CLR_RT_DUMP::EXCEPTION(CLR_RT_StackFrame &stack, CLR_RT_HeapBlock &ref)
 
     while (depth-- > 0)
     {
-        CLR_Debug::Printf("    ++++ ");
-        CLR_RT_DUMP::METHOD(stackTrace->m_md, nullptr);
-        CLR_Debug::Printf(" [IP: %04x] ++++\r\n", stackTrace->m_IP);
+        if (stackTrace->m_md.data == 0)
+        {
+            CLR_Debug::Printf("    ++++ --- End of stack trace from previous location --- ++++\r\n");
+        }
+        else
+        {
+            CLR_Debug::Printf("    ++++ ");
+            CLR_RT_DUMP::METHOD(stackTrace->m_md, nullptr);
+            CLR_Debug::Printf(" [IP: %04x] ++++\r\n", stackTrace->m_IP);
+        }
 
         stackTrace++;
     }

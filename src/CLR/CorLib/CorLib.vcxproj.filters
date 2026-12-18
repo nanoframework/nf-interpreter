@@ -110,6 +110,9 @@
     <ClCompile Include="corlib_native_System_Runtime_CompilerServices_RuntimeHelpers.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="corlib_native_System_Runtime_ExceptionServices_ExceptionDispatchInfo.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="corlib_native_System_Runtime_Remoting_RemotingServices.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

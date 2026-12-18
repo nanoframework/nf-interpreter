@@ -83,14 +83,24 @@ HRESULT Library_corlib_native_System_Exception::get_StackTrace___STRING(CLR_RT_S
 
     for (int i = 0; i < depth; i++)
     {
-        strName = &buf[0];
-        iName = MAXSTRLEN(buf) - 2;
+        if (pStackTrace->m_md.data == 0)
+        {
+            NANOCLR_CHECK_HRESULT(
+                CLR_RT_HeapBlock_String::CreateInstance(
+                    *pBlkString,
+                    "--- End of stack trace from previous location ---\r\n"));
+        }
+        else
+        {
+            strName = &buf[0];
+            iName = MAXSTRLEN(buf) - 2;
 
-        NANOCLR_CHECK_HRESULT(g_CLR_RT_TypeSystem.BuildMethodName(pStackTrace->m_md, nullptr, strName, iName));
+            NANOCLR_CHECK_HRESULT(g_CLR_RT_TypeSystem.BuildMethodName(pStackTrace->m_md, nullptr, strName, iName));
 
-        memcpy(strName, "\r\n\0", 3);
+            memcpy(strName, "\r\n\0", 3);
 
-        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(*pBlkString, buf));
+            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(*pBlkString, buf));
+        }
 
         pStackTrace++;
         pBlkString++;
@@ -184,7 +194,10 @@ HRESULT Library_corlib_native_System_Exception::CreateInstance(
     return CreateInstance(ref, *cls, hrIn, stack);
 }
 
-HRESULT Library_corlib_native_System_Exception::SetStackTrace(CLR_RT_HeapBlock &ref, CLR_RT_StackFrame *stack)
+HRESULT Library_corlib_native_System_Exception::SetStackTrace(
+    CLR_RT_HeapBlock &ref,
+    CLR_RT_StackFrame *stack,
+    CLR_RT_HeapBlock *captured)
 {
     NATIVE_PROFILE_CLR_CORE();
     NANOCLR_HEADER();
@@ -230,6 +243,14 @@ HRESULT Library_corlib_native_System_Exception::SetStackTrace(CLR_RT_HeapBlock &
             }
             NANOCLR_FOREACH_NODE_BACKWARD_END();
 
+            CLR_RT_HeapBlock_Array *prefix = captured ? captured->DereferenceArray() : nullptr;
+            CLR_UINT32 prefixDepth = prefix ? prefix->m_numOfElements / sizeof(StackTrace) : 0;
+
+            if (prefixDepth)
+            {
+                depth += prefixDepth + 1;
+            }
+
             NANOCLR_CHECK_HRESULT(
                 CLR_RT_HeapBlock_Array::CreateInstance(
                     obj[FIELD___stackTrace],
@@ -239,6 +260,16 @@ HRESULT Library_corlib_native_System_Exception::SetStackTrace(CLR_RT_HeapBlock &
             // get a pointer to the array
             array = obj[FIELD___stackTrace].DereferenceArray();
             dst = (StackTrace *)array->GetFirstElement();
+
+            if (prefixDepth)
+            {
+                memcpy(dst, captured->DereferenceArray()->GetFirstElement(), prefixDepth * sizeof(StackTrace));
+                dst += prefixDepth;
+
+                dst->m_md.data = 0;
+                dst->m_IP = 0;
+                dst++;
+            }
 
             // crawl the stack to get the stack trace
             NANOCLR_FOREACH_NODE_BACKWARD__DIRECT(CLR_RT_StackFrame, stackSub, stack)
@@ -263,6 +294,7 @@ HRESULT Library_corlib_native_System_Exception::SetStackTrace(CLR_RT_HeapBlock &
 #else
         (void)dst;
         (void)array;
+        (void)captured;
 
         // create an empty array for the stack trace
         NANOCLR_CHECK_HRESULT(

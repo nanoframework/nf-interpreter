@@ -331,7 +331,7 @@ struct Library_corlib_native_System_Exception
         const CLR_RT_TypeDef_Index &cls,
         HRESULT hr,
         CLR_RT_StackFrame *stack);
-    static HRESULT SetStackTrace(CLR_RT_HeapBlock &ref, CLR_RT_StackFrame *stack);
+    static HRESULT SetStackTrace(CLR_RT_HeapBlock &ref, CLR_RT_StackFrame *stack, CLR_RT_HeapBlock *captured = nullptr);
 
     static CLR_RT_HeapBlock *GetTarget(CLR_RT_HeapBlock &ref);
     static StackTrace *GetStackTrace(CLR_RT_HeapBlock *obj, CLR_UINT32 &depth);
@@ -884,6 +884,16 @@ struct Library_corlib_native_System_Runtime_CompilerServices_Unsafe
 };
 #endif
 
+struct Library_corlib_native_System_Runtime_ExceptionServices_ExceptionDispatchInfo
+{
+    static const int FIELD___exception = 1;
+    static const int FIELD___stackTrace = 2;
+
+    NANOCLR_NATIVE_DECLARE(Throw___VOID);
+
+    //--//
+};
+
 struct Library_corlib_native_System_Runtime_Remoting_RemotingServices
 {
     NANOCLR_NATIVE_DECLARE(IsTransparentProxy___STATIC__BOOLEAN__OBJECT);
@@ -987,6 +997,10 @@ struct Library_corlib_native_System_Threading_Interlocked
     NANOCLR_NATIVE_DECLARE(Decrement___STATIC__I4__BYREF_I4);
     NANOCLR_NATIVE_DECLARE(Exchange___STATIC__I4__BYREF_I4__I4);
     NANOCLR_NATIVE_DECLARE(CompareExchange___STATIC__I4__BYREF_I4__I4__I4);
+    NANOCLR_NATIVE_DECLARE(Exchange___STATIC__OBJECT__BYREF_OBJECT__OBJECT);
+    NANOCLR_NATIVE_DECLARE(CompareExchange___STATIC__OBJECT__BYREF_OBJECT__OBJECT__OBJECT);
+    NANOCLR_NATIVE_DECLARE(Exchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE);
+    NANOCLR_NATIVE_DECLARE(CompareExchange___STATIC__GENERICTYPE__BYREF_GENERICTYPE__GENERICTYPE__GENERICTYPE);
 
     //--//
 };
@@ -1043,6 +1057,8 @@ struct Library_corlib_native_System_Threading_Thread
     NANOCLR_NATIVE_DECLARE(Sleep___STATIC__VOID__I4);
     NANOCLR_NATIVE_DECLARE(SpinWait___STATIC__VOID__I4);
     NANOCLR_NATIVE_DECLARE(get_CurrentThread___STATIC__SystemThreadingThread);
+    NANOCLR_NATIVE_DECLARE(get_ThreadSlot___STATIC__OBJECT);
+    NANOCLR_NATIVE_DECLARE(set_ThreadSlot___STATIC__VOID__OBJECT);
 
     //--//
 
@@ -1087,6 +1103,9 @@ struct Library_corlib_native_System_Threading_WaitHandle
 {
     NANOCLR_NATIVE_DECLARE(WaitOne___BOOLEAN__I4__BOOLEAN);
     NANOCLR_NATIVE_DECLARE(WaitMultiple___STATIC__I4__SZARRAY_SystemThreadingWaitHandle__I4__BOOLEAN__BOOLEAN);
+    NANOCLR_NATIVE_DECLARE(SignalObject___STATIC__VOID__OBJECT);
+    NANOCLR_NATIVE_DECLARE(ResetObject___STATIC__VOID__OBJECT);
+    NANOCLR_NATIVE_DECLARE(WaitObject___STATIC__BOOLEAN__OBJECT__I4);
 
     //--//
 

@@ -764,6 +764,7 @@ void CLR_RT_GarbageCollector::Thread_Mark(CLR_RT_Thread *th)
     (void)g_CLR_RT_ExecutionEngine.SetCurrentAppDomain(th->CurrentAppDomain());
 #endif
     CheckSingleBlock_Force(&th->m_currentException);
+    CheckSingleBlock_Force(&th->m_threadSlot);
 
     for (int i = 0; i < th->m_nestedExceptionsPos; i++)
     {
