@@ -173,7 +173,7 @@
                     "description": "erase the last sector of the image 0 primary slot (0x08140000), where the MCUboot trailer lives"
                 },
                 {
-                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.hex\" "
+                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.signed.hex\" "
                 },
                 {
                     "text": "file <path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.elf"
