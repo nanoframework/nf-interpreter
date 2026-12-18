@@ -28,7 +28,7 @@ RUN wget $CMAKE_SCRIPT \
 # This is TI XDC tools for linux. Check all versions here: https://software-dl.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/index.html
 ARG TI_TOOL_URL=https://software-dl.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/3_62_00_08/exports/xdccore/xdctools_3_62_00_08_core_linux.zip
 RUN  mkdir -p /tmp/dc-extracted/titools \
-    && curl -o /tmp/dc-downloads/titools.zip $TI_TOOL_URL -L \
+    && curl -fL --retry 3 -A "Mozilla/5.0" -o /tmp/dc-downloads/titools.zip $TI_TOOL_URL \
     && unzip -d /tmp/dc-extracted/titools /tmp/dc-downloads/titools.zip
 
 FROM python:3.11 AS devcontainer
