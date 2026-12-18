@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "ORGPAL_PALTHREE nanoBooter",
+            "name": "ORGPAL_PALX nanoBooter",
             "type": "cppdbg",
             "request": "launch",
             "miDebuggerPath": "<absolute-path-to-the-toolchain-folder-mind-the-forward-slashes>/bin/arm-none-eabi-gdb.exe",
@@ -53,7 +53,7 @@
             "cwd": "${cwd}"
         },
         {
-            "name": "ORGPAL_PALTHREE nanoCLR",
+            "name": "ORGPAL_PALX Mcuboot nanoCLR",
             "type": "cppdbg",
             "request": "launch",
             "miDebuggerPath": "<absolute-path-to-the-toolchain-folder-mind-the-forward-slashes>/bin/arm-none-eabi-gdb.exe",
@@ -69,7 +69,11 @@
                     "text": "monitor reset halt"
                 },
                 {
-                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.hex\" "
+                    "text": "monitor flash erase_sector 0 9 9",
+                    "description": "erase the last sector of the image 0 primary slot (0x08140000), where the MCUboot trailer lives"
+                },
+                {
+                    "text": "monitor flash write_image erase \"<path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.signed.hex\" "
                 },
                 {
                     "text": "file <path-to-the-repo-root-mind-the-forward-slash>/build/nanoCLR.elf"
