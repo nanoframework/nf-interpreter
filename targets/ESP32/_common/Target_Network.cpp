@@ -168,7 +168,7 @@ bool GetWirelessConfig(int index, HAL_Configuration_Wireless80211 **wirelessConf
                 DeviceConfigurationOption_Wireless80211Network,
                 i))
         {
-            return false;
+            continue;
         }
 
         if ((*wirelessConfig)->Id == networkConfiguration.SpecificConfigId)
