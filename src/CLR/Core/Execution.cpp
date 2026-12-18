@@ -2698,9 +2698,53 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                     if (methodDefInstance.genericType && NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
                         methodDefInstance.genericType->data != CLR_EmptyToken)
                     {
-                        // method is generic, it can only use class from method's class generic parameters
-                        genericInstance.InitializeFromIndex(*methodDefInstance.genericType);
-                        foundGenericTypeSpec = true;
+                        CLR_RT_TypeSpec_Instance ownerInstance;
+                        CLR_RT_SignatureParser ownerClassParser;
+                        CLR_RT_SignatureParser localClassParser;
+                        CLR_RT_SignatureParser::Element ownerClass;
+                        CLR_RT_SignatureParser::Element localClass;
+
+                        bool sameDefinition = ownerInstance.InitializeFromIndex(*methodDefInstance.genericType);
+
+                        if (sameDefinition)
+                        {
+                            ownerClassParser.Initialize_TypeSpec(ownerInstance);
+                            localClassParser.Initialize_LocalVar(assembly, typeSpecSignature);
+
+                            sameDefinition = SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                             SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                             ownerClass.Class.data == localClass.Class.data;
+                        }
+
+                        if (sameDefinition)
+                        {
+                            genericInstance.InitializeFromIndex(*methodDefInstance.genericType);
+                            foundGenericTypeSpec = true;
+                        }
+                        else if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex))
+                        {
+                            CLR_RT_TypeSpec_Instance localRow;
+
+                            if (localRow.InitializeFromIndex(genericTSIndex))
+                            {
+                                CLR_RT_GenericInstance *closed = CLR_RT_TypeSystem::FindOrCreateGenericInstance(
+                                    localRow,
+                                    methodDefInstance.genericType,
+                                    &methodDefInstance,
+                                    nullptr,
+                                    !NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec)
+                                        ? &methodDefInstance.arrayElementType
+                                        : nullptr);
+
+                                if (closed != nullptr)
+                                {
+                                    genericInstance.InitializeFromIndex(closed->m_self);
+                                    foundGenericTypeSpec = true;
+                                }
+                            }
+                        }
                     }
                     else
                     {
