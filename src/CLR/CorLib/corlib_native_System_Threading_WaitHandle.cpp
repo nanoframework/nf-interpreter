@@ -74,6 +74,11 @@ HRESULT Library_corlib_native_System_Threading_WaitHandle::SignalObject___STATIC
 
     NANOCLR_CHECK_HRESULT(GetSignalTarget(stack.Arg0(), target));
 
+    if (CLR_RT_ExecutionEngine::IsInstanceOf(stack.Arg0(), g_CLR_RT_WellKnownTypes.Thread))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
+
     CLR_RT_HeapBlock_WaitForObject::SignalObject(*target);
 
     NANOCLR_NOCLEANUP();
@@ -87,6 +92,11 @@ HRESULT Library_corlib_native_System_Threading_WaitHandle::ResetObject___STATIC_
     CLR_RT_HeapBlock *target;
 
     NANOCLR_CHECK_HRESULT(GetSignalTarget(stack.Arg0(), target));
+
+    if (CLR_RT_ExecutionEngine::IsInstanceOf(stack.Arg0(), g_CLR_RT_WellKnownTypes.Thread))
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
 
     target->ResetFlags(CLR_RT_HeapBlock::HB_Signaled);
 
