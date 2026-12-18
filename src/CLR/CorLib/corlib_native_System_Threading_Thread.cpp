@@ -7,6 +7,15 @@
 
 //--//
 
+static CLR_RT_Thread *ManagedCurrentThread(CLR_RT_StackFrame &stack)
+{
+#if defined(NANOCLR_ENABLE_SOURCELEVELDEBUGGING)
+    return stack.m_owningThread->m_realThread;
+#else
+    return stack.m_owningThread;
+#endif
+}
+
 HRESULT Library_corlib_native_System_Threading_Thread::_ctor___VOID__SystemThreadingThreadStart(
     CLR_RT_StackFrame &stack)
 {
@@ -443,15 +452,9 @@ HRESULT Library_corlib_native_System_Threading_Thread::get_CurrentThread___STATI
     NATIVE_PROFILE_CLR_CORE();
     NANOCLR_HEADER();
 
-    CLR_RT_Thread *thread = stack.m_owningThread;
+    CLR_RT_Thread *thread = ManagedCurrentThread(stack);
     CLR_RT_HeapBlock &top = stack.PushValueAndClear();
     CLR_RT_HeapBlock *pRes;
-
-#if defined(NANOCLR_ENABLE_SOURCELEVELDEBUGGING)
-    // If we are a thread spawned by the debugger to perform evaluations,
-    // return the thread object that correspond to thread that has focus in debugger.
-    thread = thread->m_realThread;
-#endif // #if defined(NANOCLR_ENABLE_SOURCELEVELDEBUGGING)
 
     // Find an existing managed thread, if it exists
     // making sure to only return the managed object association with the current appdomain
@@ -600,4 +603,24 @@ HRESULT Library_corlib_native_System_Threading_Thread::Join(CLR_RT_StackFrame &s
     stack.SetResult_Boolean(fRes);
 
     NANOCLR_NOCLEANUP();
+}
+
+HRESULT Library_corlib_native_System_Threading_Thread::get_ThreadSlot___STATIC__OBJECT(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    stack.PushValueAndAssign(ManagedCurrentThread(stack)->m_threadSlot);
+
+    NANOCLR_NOCLEANUP_NOLABEL();
+}
+
+HRESULT Library_corlib_native_System_Threading_Thread::set_ThreadSlot___STATIC__VOID__OBJECT(CLR_RT_StackFrame &stack)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    ManagedCurrentThread(stack)->m_threadSlot.Assign(stack.Arg0());
+
+    NANOCLR_NOCLEANUP_NOLABEL();
 }

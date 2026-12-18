@@ -258,6 +258,7 @@ HRESULT CLR_RT_Thread::CreateInstance(int pid, int priority, CLR_RT_Thread *&th,
                                                             //
         th->m_dlg = nullptr;                                // CLR_RT_HeapBlock_Delegate* m_dlg;
         th->m_currentException.SetObjectReference(nullptr); // CLR_RT_HeapBlock           m_currentException;
+        th->m_threadSlot.SetObjectReference(nullptr);       // CLR_RT_HeapBlock           m_threadSlot;
                                                             // UnwindStack m_nestedExceptions[c_MaxStackUnwindDepth];
         th->m_nestedExceptionsPos = 0;                      // int                        m_nestedExceptionsPos;
 
@@ -537,6 +538,7 @@ void CLR_RT_Thread::Passivate()
     }
 
     m_currentException.SetObjectReference(nullptr); // Reset exception flag.
+    m_threadSlot.SetObjectReference(nullptr);
 
     //
     // If the thread is associated with a timer, advance the state of the timer.
@@ -581,6 +583,7 @@ void CLR_RT_Thread::Relocate()
     CLR_RT_GarbageCollector::Heap_Relocate((void **)&m_dlg);
 
     m_currentException.Relocate__HeapBlock();
+    m_threadSlot.Relocate__HeapBlock();
 
     for (int i = 0; i < m_nestedExceptionsPos; i++)
     {

@@ -3834,6 +3834,7 @@ struct CLR_RT_Thread : public CLR_RT_ObjectToEvent_Destination // EVENT HEAP - N
 
     CLR_RT_HeapBlock_Delegate *m_dlg;    // OBJECT HEAP - DO RELOCATION -
     CLR_RT_HeapBlock m_currentException; // OBJECT HEAP - DO RELOCATION -
+    CLR_RT_HeapBlock m_threadSlot;       // OBJECT HEAP - DO RELOCATION -
     UnwindStack m_nestedExceptions[c_MaxStackUnwindDepth];
     int m_nestedExceptionsPos;
 
