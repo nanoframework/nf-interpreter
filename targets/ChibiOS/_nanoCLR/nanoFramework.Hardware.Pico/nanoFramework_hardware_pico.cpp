@@ -176,8 +176,6 @@ static const CLR_RT_MethodHandler method_lookup[] =
     NULL,
     NULL,
     NULL,
-    NULL,
-    NULL,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::get_Enabled___BOOLEAN,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::set_Enabled___VOID__BOOLEAN,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::get_IsTxFull___BOOLEAN,
@@ -187,6 +185,8 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::get_ProgramCounter___U4,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::get_ClockDivisor___R4,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::set_ClockDivisor___VOID__R4,
+    NULL,
+    NULL,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::Put___VOID__U4,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::Get___U4,
     Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine::TryPut___BOOLEAN__U4,
@@ -226,9 +226,9 @@ static const CLR_RT_MethodHandler method_lookup[] =
 const CLR_RT_NativeAssemblyData g_CLR_AssemblyNative_nanoFramework_Hardware_Pico =
 {
     "nanoFramework.Hardware.Pico",
-    0xFC6F7F0C,
+    0x66D57E78,
     method_lookup,
-    { 1, 0, 0, 0 }
+    { 100, 0, 0, 0 }
 };
 
 // clang-format on
