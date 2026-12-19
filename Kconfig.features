@@ -33,7 +33,6 @@ config NF_FEATURE_RTC
 config NF_FEATURE_HAS_SDCARD
     bool "SD Card support"
     default n
-    select API_SYSTEM_IO_FILESYSTEM
 
 config NF_FEATURE_HAS_CONFIG_BLOCK
     bool "Configuration block storage"

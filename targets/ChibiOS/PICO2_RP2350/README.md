@@ -57,12 +57,20 @@ In the table below, **Bus** is the hardware peripheral number and **SPI** is the
 | 1 | SPI2 | MOSI | GP11 | 15 |
 | 1 | SPI2 | MISO | GP12 | 16 |
 
+Opening an SPI device reserves its bus pins until the last device on that bus is closed.
+
 ```csharp
 // SPI0 example
 var settings = new SpiConnectionSettings(1, chipSelectPin);  // nanoFramework SPI1 = hardware SPI0
 settings.ClockFrequency = 1_000_000;
 var spi = SpiDevice.Create(settings);
 ```
+
+### SD Card (SPI)
+
+SPI SD card support, wiring, and managed usage are the same as on
+[Pico RP2040](../PICO_RP2040/README.md#sd-card-spi). One FAT16/FAT32 card can
+be mounted as `D:\` on either SPI bus; internal LittleFS remains at `I:\`.
 
 ### I2C Bus Configuration
 
