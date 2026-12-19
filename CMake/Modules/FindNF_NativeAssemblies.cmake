@@ -44,6 +44,8 @@ option(API_nanoFramework.Networking.Thread              "option for nanoFramewor
 
 # Stm32 only
 option(API_Hardware.Stm32                               "option for Hardware.Stm32")
+
+# Pico only
 option(API_Hardware.Pico                                "option for Hardware.Pico")
 
 # TI CC13xxCC26xx
