@@ -33,6 +33,7 @@ list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/P
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/PWMv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/RTCv2)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SPIv1)
+list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SYSTICKv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/UARTv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/TIMERv1)
 list(APPEND CHIBIOS_HAL_INCLUDE_DIRS ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/USBv1)
@@ -161,6 +162,7 @@ foreach(SRC_FILE ${CHIBIOS_HAL_SRCS})
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/PWMv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/RTCv2
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SPIv1
+            ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/SYSTICKv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/TIMERv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/UARTv1
             ${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/USBv1
@@ -172,6 +174,10 @@ foreach(SRC_FILE ${CHIBIOS_HAL_SRCS})
 
         CMAKE_FIND_ROOT_PATH_BOTH
     )
+
+    if(NOT CHIBIOS_HAL_SRC_FILE)
+        message(FATAL_ERROR "ChibiOS RP2350 HAL source '${SRC_FILE}' was not found in the configured search paths.")
+    endif()
 
     if(BUILD_VERBOSE)
         message("${SRC_FILE} >> ${CHIBIOS_HAL_SRC_FILE}")
