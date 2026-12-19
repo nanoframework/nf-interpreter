@@ -12,10 +12,11 @@ steps:
       repoDirectory: ${{ parameters.repoDirectory }}
 
   - bash: |
-      # TI XDC Tools Linux release. Version index: https://software-dl.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/index.html
+      set -euo pipefail
+      # TI XDC Tools Linux release. Version index: https://downloads.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/index.html
       # Note: 3.62.01.15 has no Linux release; 3.62.00.08 is the latest available (also used in the dev container).
       TI_XDCTOOLS_VERSION="3_62_00_08"
-      TI_XDCTOOLS_URL="https://software-dl.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/${TI_XDCTOOLS_VERSION}/exports/xdccore/xdctools_${TI_XDCTOOLS_VERSION}_core_linux.zip"
+      TI_XDCTOOLS_URL="https://downloads.ti.com/dsps/dsps_public_sw/sdo_sb/targetcontent/rtsc/${TI_XDCTOOLS_VERSION}/exports/xdccore/xdctools_${TI_XDCTOOLS_VERSION}_core_linux.zip"
       curl -fL "$TI_XDCTOOLS_URL" -o /tmp/ti_xdctools.zip
       sudo mkdir -p /usr/local/bin/titools
       sudo unzip -q /tmp/ti_xdctools.zip -d /tmp/ti_xdctools
