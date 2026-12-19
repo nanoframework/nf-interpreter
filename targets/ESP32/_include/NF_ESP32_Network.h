@@ -57,6 +57,7 @@ bool NF_ESP32_OpenThread_Close();
 
 // Smart config
 void NF_ESP32_Start_wifi_smart_config(void);
+void NF_ESP32_Stop_wifi_smart_config(void);
 
 // Helpers
 int NF_ESP32_Wait_NetNumber(int num);

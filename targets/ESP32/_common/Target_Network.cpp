@@ -6,6 +6,7 @@
 
 #include "NF_ESP32_Network.h"
 #include <esp_wifi_types.h>
+#include <string.h>
 //
 // Works with the Target_NetworkConfig to map the Network_Interface_XXXXX calls to the correct driver
 
@@ -139,44 +140,42 @@ int Network_Interface_Start_Scan(int index)
     return NF_ESP32_Wireless_Scan();
 }
 
-bool GetWirelessConfig(int index, HAL_Configuration_Wireless80211 **wirelessConfig)
+bool GetWirelessConfig(int index, HAL_Configuration_Wireless80211 **wirelessConfig, uint32_t *wirelessIndex)
 {
-    // Check index in range
-    if (g_TargetConfiguration.NetworkInterfaceConfigs->Count <= index)
+    if (index < 0 || g_TargetConfiguration.NetworkInterfaceConfigs->Count <= index)
     {
         return false;
     }
 
-    HAL_Configuration_NetworkInterface *networkConfiguration =
-        (HAL_Configuration_NetworkInterface *)platform_malloc(sizeof(HAL_Configuration_NetworkInterface));
+    HAL_Configuration_NetworkInterface networkConfiguration;
 
-    // check allocation
-    if (networkConfiguration)
+    if (!ConfigurationManager_GetConfigurationBlock(&networkConfiguration, DeviceConfigurationOption_Network, index) ||
+        networkConfiguration.InterfaceType != NetworkInterfaceType_Wireless80211)
     {
-        // load network interface configuration from storage
-        if (ConfigurationManager_GetConfigurationBlock(networkConfiguration, DeviceConfigurationOption_Network, index))
-        {
-            if (networkConfiguration->InterfaceType == NetworkInterfaceType_Wireless80211)
-            {
-                *wirelessConfig =
-                    (HAL_Configuration_Wireless80211 *)platform_malloc(sizeof(HAL_Configuration_Wireless80211));
+        return false;
+    }
 
-                // check allocation
-                if (wirelessConfig)
-                {
-                    if (ConfigurationManager_GetConfigurationBlock(
-                            *wirelessConfig,
-                            DeviceConfigurationOption_Wireless80211Network,
-                            networkConfiguration->SpecificConfigId))
-                    {
-                        // found and loaded
-                        return true;
-                    }
-                }
-            }
+    *wirelessConfig = (HAL_Configuration_Wireless80211 *)platform_malloc(sizeof(HAL_Configuration_Wireless80211));
+    if (*wirelessConfig == NULL)
+    {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < g_TargetConfiguration.Wireless80211Configs->Count; i++)
+    {
+        if (!ConfigurationManager_GetConfigurationBlock(
+                *wirelessConfig,
+                DeviceConfigurationOption_Wireless80211Network,
+                i))
+        {
+            continue;
         }
 
-        platform_free(networkConfiguration);
+        if ((*wirelessConfig)->Id == networkConfiguration.SpecificConfigId)
+        {
+            *wirelessIndex = i;
+            return true;
+        }
     }
 
     return false;
@@ -187,10 +186,23 @@ bool GetWirelessConfig(int index, HAL_Configuration_Wireless80211 **wirelessConf
 //
 int Network_Interface_Start_Connect(int index, const char *ssid, const char *passphase, int options)
 {
-    // need to free memory, if allocated in successful GetWirelessConfig
+    // GetWirelessConfig may allocate memory even if it fails.
     HAL_Configuration_Wireless80211 *wirelessConfig = NULL;
+    uint32_t wirelessIndex;
 
-    if (GetWirelessConfig(index, &wirelessConfig) == false)
+    if (ssid == NULL || passphase == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    // The persistent fields must contain null-terminated strings.
+    if (strnlen(ssid, sizeof(wirelessConfig->Ssid)) == sizeof(wirelessConfig->Ssid) ||
+        strnlen(passphase, sizeof(wirelessConfig->Password)) == sizeof(wirelessConfig->Password))
+    {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    if (GetWirelessConfig(index, &wirelessConfig, &wirelessIndex) == false)
     {
         if (wirelessConfig != NULL)
         {
@@ -209,31 +221,27 @@ int Network_Interface_Start_Connect(int index, const char *ssid, const char *pas
             (Wireless80211Configuration_ConfigurationOptions)(wirelessConfig->Options |
                                                               Wireless80211Configuration_ConfigurationOptions_AutoConnect);
     }
-    else
-    {
-        // need this stupid cast because the current gcc version with ESP32 IDF is not happy with the simple syntax '^='
-        wirelessConfig->Options =
-            (Wireless80211Configuration_ConfigurationOptions)(wirelessConfig->Options ^
-                                                              Wireless80211Configuration_ConfigurationOptions_AutoConnect);
-
-        // Make sure we are still enabled because AutoConnect includes Enable
-        wirelessConfig->Options =
-            (Wireless80211Configuration_ConfigurationOptions)(wirelessConfig->Options |
-                                                              Wireless80211Configuration_ConfigurationOptions_Enable);
-    }
 
     // Update Wireless structure with new SSID and passphase
-    hal_strcpy_s((char *)wirelessConfig->Ssid, sizeof(wirelessConfig->Ssid), ssid);
-    hal_strcpy_s((char *)wirelessConfig->Password, sizeof(wirelessConfig->Password), passphase);
+    if (hal_strcpy_s((char *)wirelessConfig->Ssid, sizeof(wirelessConfig->Ssid), ssid) != 0 ||
+        hal_strcpy_s((char *)wirelessConfig->Password, sizeof(wirelessConfig->Password), passphase) != 0)
+    {
+        platform_free(wirelessConfig);
+        return ESP_FAIL;
+    }
 
     // Option to Save new config
     if (options & NETWORK_CONNECT_SAVE_CONFIG)
     {
-        StoreConfigBlock(
-            DeviceConfigurationOption_Wireless80211Network,
-            index,
-            wirelessConfig,
-            sizeof(HAL_Configuration_Wireless80211));
+        if (!StoreConfigBlock(
+                DeviceConfigurationOption_Wireless80211Network,
+                wirelessIndex,
+                wirelessConfig,
+                sizeof(HAL_Configuration_Wireless80211)))
+        {
+            platform_free(wirelessConfig);
+            return ESP_FAIL;
+        }
     }
 
     NF_ESP32_ConnectInProgress = true;

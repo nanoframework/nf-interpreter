@@ -4,14 +4,19 @@
 //
 
 #include "targetHAL_ConfigStorage.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
 #include <esp_vfs.h>
 #include <esp_littlefs.h>
 
 // this one is following the the same "drive letter" as the HAL Windows Storage INTERNAL_DRIVE0_LETTER
 #define NANO_LITTLEFS_BASE_PATH   "/I"
 #define NANO_LITTLEFS_CONFIG_NAME "con_"
+#define NANO_LITTLEFS_TEMP_PREFIX ".tmp_"
 
 static const char *TAG = "Config";
+static atomic_uint_least32_t s_temporaryFileIndex = 0;
 
 typedef enum ConfigIoType
 {
@@ -20,6 +25,78 @@ typedef enum ConfigIoType
     ConfigIoType_GetSize,
     ConfigIoType_Append,
 } ConfigIoType;
+
+static bool IsTemporaryConfigFile(const char *name)
+{
+    const char *cursor = name;
+
+    if (strncmp(cursor, NANO_LITTLEFS_TEMP_PREFIX, sizeof(NANO_LITTLEFS_TEMP_PREFIX) - 1) != 0)
+    {
+        return false;
+    }
+
+    cursor += sizeof(NANO_LITTLEFS_TEMP_PREFIX) - 1;
+    for (int field = 0; field < 3; field++)
+    {
+        int digits = 0;
+        while (*cursor >= '0' && *cursor <= '9')
+        {
+            digits++;
+            cursor++;
+        }
+
+        if (digits == 0 || digits > 10 || (field < 2 && *cursor++ != '_'))
+        {
+            return false;
+        }
+    }
+
+    return *cursor == '\0';
+}
+
+static void RemoveTemporaryConfigFiles(void)
+{
+    DIR *dir = opendir(NANO_LITTLEFS_BASE_PATH);
+    if (dir == NULL)
+    {
+        ESP_LOGE(TAG, "NANO: Failed to open config directory for temporary file cleanup");
+        return;
+    }
+
+    struct dirent *entry;
+    for (;;)
+    {
+        errno = 0;
+        entry = readdir(dir);
+        if (entry == NULL)
+        {
+            if (errno != 0)
+            {
+                ESP_LOGE(TAG, "NANO: Failed to read config directory during temporary file cleanup");
+            }
+            break;
+        }
+
+        if (IsTemporaryConfigFile(entry->d_name))
+        {
+            char fileName[sizeof(NANO_LITTLEFS_BASE_PATH) + sizeof(NANO_LITTLEFS_TEMP_PREFIX) + 32];
+            int length = snprintf(fileName, sizeof(fileName), NANO_LITTLEFS_BASE_PATH "/%s", entry->d_name);
+            if (length < 0 || (size_t)length >= sizeof(fileName))
+            {
+                ESP_LOGE(TAG, "NANO: Temporary config file name is too long");
+            }
+            else if (unlink(fileName) != 0 && errno != ENOENT)
+            {
+                ESP_LOGE(TAG, "NANO: Failed to remove temporary config file (%s)", fileName);
+            }
+        }
+    }
+
+    if (closedir(dir) != 0)
+    {
+        ESP_LOGE(TAG, "NANO: Failed to close config directory after temporary file cleanup");
+    }
+}
 
 // Initialise SPIFFS
 void ConfigStorage_Initialise()
@@ -34,7 +111,12 @@ void ConfigStorage_Initialise()
 
     ret = esp_vfs_littlefs_register(&conf);
 
-    if (ret != ESP_OK)
+    if (ret == ESP_OK)
+    {
+        // A newly mounted filesystem has no active configuration writers.
+        RemoveTemporaryConfigFiles();
+    }
+    else
     {
         if (ret == ESP_FAIL)
         {
@@ -170,6 +252,86 @@ FILE *ConfigStorage_OpenFile(
     return NULL;
 }
 
+bool ConfigStorage_StoreFileAtomic(
+    DeviceConfigurationOption configuration,
+    uint32_t configurationIndex,
+    uint8_t *pData,
+    size_t writeSize)
+{
+    char fileName[CONFIG_LITTLEFS_OBJ_NAME_LEN + 1] = {0};
+    char temporaryFileName[48];
+    int fileDescriptor;
+    FILE *file;
+    bool result;
+
+    ConfigStorage_GetConfigFileName(configuration, configurationIndex, fileName);
+
+    for (;;)
+    {
+        uint32_t temporaryIndex = atomic_fetch_add_explicit(&s_temporaryFileIndex, 1, memory_order_relaxed);
+        int nameLength = snprintf(
+            temporaryFileName,
+            sizeof(temporaryFileName),
+            NANO_LITTLEFS_BASE_PATH "/" NANO_LITTLEFS_TEMP_PREFIX "%u_%u_%u",
+            (unsigned int)configuration,
+            (unsigned int)configurationIndex,
+            (unsigned int)temporaryIndex);
+
+        if (nameLength < 0 || (size_t)nameLength >= sizeof(temporaryFileName))
+        {
+            return false;
+        }
+
+        fileDescriptor = open(temporaryFileName, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (fileDescriptor >= 0)
+        {
+            break;
+        }
+
+        if (errno != EEXIST)
+        {
+            ESP_LOGE(TAG, "NANO: Failed to create temporary config file (%s)", temporaryFileName);
+            return false;
+        }
+    }
+
+    file = fdopen(fileDescriptor, "wb");
+    if (file == NULL)
+    {
+        close(fileDescriptor);
+        unlink(temporaryFileName);
+        ESP_LOGE(TAG, "NANO: Failed to open temporary config file (%s)", temporaryFileName);
+        return false;
+    }
+
+    result = fwrite(pData, 1, (size_t)writeSize, file) == (size_t)writeSize;
+    if (fclose(file) != 0)
+    {
+        result = false;
+    }
+
+    if (result && rename(temporaryFileName, fileName) == 0)
+    {
+        return true;
+    }
+
+    if (result)
+    {
+        ESP_LOGE(TAG, "NANO: Failed to replace config file (%s)", fileName);
+    }
+    else
+    {
+        ESP_LOGE(TAG, "NANO: Failed to write temporary config file (%s)", temporaryFileName);
+    }
+
+    if (unlink(temporaryFileName) != 0 && errno != ENOENT)
+    {
+        ESP_LOGE(TAG, "NANO: Failed to remove temporary config file (%s)", temporaryFileName);
+    }
+
+    return false;
+}
+
 //
 //  ConfigStorage_DeleteFile -
 //
@@ -205,8 +367,7 @@ bool ConfigStorage_DeleteFile(DeviceConfigurationOption configuration, uint32_t 
 //
 bool ConfigStorage_CloseFile(FILE *handle)
 {
-    fclose(handle);
-    return true;
+    return fclose(handle) == 0;
 }
 
 //

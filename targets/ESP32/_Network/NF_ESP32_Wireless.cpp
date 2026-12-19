@@ -114,6 +114,10 @@ wifi_mode_t NF_ESP32_GetCurrentWifiMode()
 
 void NF_ESP32_DeinitWifi()
 {
+#if !defined(CONFIG_SOC_WIRELESS_HOST_SUPPORTED)
+    NF_ESP32_Stop_wifi_smart_config();
+#endif
+
     // clear flags
     IsWifiInitialised = false;
     NF_ESP32_IsToConnect = false;
@@ -292,7 +296,8 @@ esp_err_t NF_ESP32_Wireless_Start_Connect(HAL_Configuration_Wireless80211 *confi
     }
 
     // set flag
-    NF_ESP32_IsToConnect = true;
+    NF_ESP32_IsToConnect = (config->Options & Wireless80211Configuration_ConfigurationOptions_AutoConnect) ==
+                           Wireless80211Configuration_ConfigurationOptions_AutoConnect;
 
     // call disconnect to be sure that connect event is raised again
     esp_wifi_disconnect();
@@ -322,7 +327,7 @@ esp_err_t NF_ESP32_Wireless_Disconnect()
 int NF_ESP32_Wireless_Open(HAL_Configuration_NetworkInterface *config)
 {
     esp_err_t ec;
-    bool okToStartSmartConnect = false;
+    bool okToStartSmartConnect = true;
 
     ec = NF_ESP32_InitaliseWifi();
     if (ec != ESP_OK)
@@ -342,17 +347,20 @@ int NF_ESP32_Wireless_Open(HAL_Configuration_NetworkInterface *config)
     // Wireless station not enabled
     if (!(NF_ESP32_GetCurrentWifiMode() & WIFI_MODE_STA))
     {
+        platform_free(wirelessConfig);
         return SOCK_SOCKET_ERROR;
     }
 
     // sanity check for Wireless station disabled
     if (wirelessConfig->Options & Wireless80211Configuration_ConfigurationOptions_Disable)
     {
+        platform_free(wirelessConfig);
         return SOCK_SOCKET_ERROR;
     }
 
     // Connect if Auto connect and we have an SSID
-    if ((wirelessConfig->Options & Wireless80211Configuration_ConfigurationOptions_AutoConnect) &&
+    if ((wirelessConfig->Options & Wireless80211Configuration_ConfigurationOptions_AutoConnect) ==
+            Wireless80211Configuration_ConfigurationOptions_AutoConnect &&
         (hal_strlen_s((const char *)wirelessConfig->Ssid) > 0))
     {
         NF_ESP32_Wireless_Start_Connect(wirelessConfig);
@@ -369,15 +377,15 @@ int NF_ESP32_Wireless_Open(HAL_Configuration_NetworkInterface *config)
 // ESP32-P4 doesn't currently have smartconfig support so disable
 #if !defined(CONFIG_SOC_WIRELESS_HOST_SUPPORTED)
     if (okToStartSmartConnect &&
-        (wirelessConfig->Options & Wireless80211Configuration_ConfigurationOptions_SmartConfig))
+        (wirelessConfig->Options & Wireless80211Configuration_ConfigurationOptions_SmartConfig) ==
+            Wireless80211Configuration_ConfigurationOptions_SmartConfig)
     {
         // Start Smart config (if enabled)
         NF_ESP32_Start_wifi_smart_config();
-
-        // clear flag
-        NF_ESP32_IsToConnect = false;
     }
 #endif
+
+    platform_free(wirelessConfig);
 
     return NF_ESP32_Wait_NetNumber(IDF_WIFI_STA_DEF);
 }
