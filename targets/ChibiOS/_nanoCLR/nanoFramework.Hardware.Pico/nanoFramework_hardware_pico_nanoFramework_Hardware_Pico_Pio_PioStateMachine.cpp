@@ -114,7 +114,7 @@ static HRESULT PioGetSmContext(CLR_RT_HeapBlock *pThis, PioSmContext &ctx, const
     FAULT_ON_NULL(pPioBlock);
 
     ctx.block = pPioBlock[PioBlock::FIELD___index].NumericByRef().s4;
-    ctx.sm = pThis[PioStateMachine::FIELD___sm].NumericByRef().s4;
+    ctx.sm = pThis[PioStateMachine::FIELD___index].NumericByRef().s4;
 
     VALIDATE_PIO_BLOCK(ctx.block);
     VALIDATE_SM(ctx.sm);

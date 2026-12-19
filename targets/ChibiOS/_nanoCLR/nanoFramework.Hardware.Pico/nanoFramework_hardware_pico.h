@@ -136,8 +136,8 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioAs
     static const int FIELD__SideSetCount = 2;
     // renamed backing field '<SideSetOption>k__BackingField'
     static const int FIELD__SideSetOption = 3;
-    // renamed backing field '<SideSetPinDirs>k__BackingField'
-    static const int FIELD__SideSetPinDirs = 4;
+    // renamed backing field '<SideSetPinDirections>k__BackingField'
+    static const int FIELD__SideSetPinDirections = 4;
 
     //--//
 };
@@ -173,15 +173,15 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioAs
     static const int FIELD___labelCount = 7;
     static const int FIELD___version = 8;
     static const int FIELD___sideSetCount = 9;
-    static const int FIELD___sideSetOpt = 10;
-    static const int FIELD___sideSetPinDirs = 11;
+    static const int FIELD___sideSetOptional = 10;
+    static const int FIELD___sideSetPinDirections = 11;
     static const int FIELD___wrapTarget = 12;
     static const int FIELD___wrap = 13;
     static const int FIELD___origin = 14;
-    static const int FIELD___outShiftDir = 15;
+    static const int FIELD___outShiftDirection = 15;
     static const int FIELD___autoPull = 16;
     static const int FIELD___pullThreshold = 17;
-    static const int FIELD___inShiftDir = 18;
+    static const int FIELD___inShiftDirection = 18;
     static const int FIELD___autoPush = 19;
     static const int FIELD___pushThreshold = 20;
 
@@ -233,16 +233,16 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioPr
     static const int FIELD__SideSetCount = 3;
     // renamed backing field '<SideSetOptional>k__BackingField'
     static const int FIELD__SideSetOptional = 4;
-    // renamed backing field '<SideSetPinDirs>k__BackingField'
-    static const int FIELD__SideSetPinDirs = 5;
-    // renamed backing field '<OutShiftDir>k__BackingField'
-    static const int FIELD__OutShiftDir = 6;
+    // renamed backing field '<SideSetPinDirections>k__BackingField'
+    static const int FIELD__SideSetPinDirections = 5;
+    // renamed backing field '<OutShiftDirection>k__BackingField'
+    static const int FIELD__OutShiftDirection = 6;
     // renamed backing field '<AutoPull>k__BackingField'
     static const int FIELD__AutoPull = 7;
     // renamed backing field '<PullThreshold>k__BackingField'
     static const int FIELD__PullThreshold = 8;
-    // renamed backing field '<InShiftDir>k__BackingField'
-    static const int FIELD__InShiftDir = 9;
+    // renamed backing field '<InShiftDirection>k__BackingField'
+    static const int FIELD__InShiftDirection = 9;
     // renamed backing field '<AutoPush>k__BackingField'
     static const int FIELD__AutoPush = 10;
     // renamed backing field '<PushThreshold>k__BackingField'
@@ -265,16 +265,16 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioPr
     static const int FIELD__SideSetCount = 5;
     // renamed backing field '<SideSetOptional>k__BackingField'
     static const int FIELD__SideSetOptional = 6;
-    // renamed backing field '<SideSetPinDirs>k__BackingField'
-    static const int FIELD__SideSetPinDirs = 7;
-    // renamed backing field '<OutShiftDir>k__BackingField'
-    static const int FIELD__OutShiftDir = 8;
+    // renamed backing field '<SideSetPinDirections>k__BackingField'
+    static const int FIELD__SideSetPinDirections = 7;
+    // renamed backing field '<OutShiftDirection>k__BackingField'
+    static const int FIELD__OutShiftDirection = 8;
     // renamed backing field '<AutoPull>k__BackingField'
     static const int FIELD__AutoPull = 9;
     // renamed backing field '<PullThreshold>k__BackingField'
     static const int FIELD__PullThreshold = 10;
-    // renamed backing field '<InShiftDir>k__BackingField'
-    static const int FIELD__InShiftDir = 11;
+    // renamed backing field '<InShiftDirection>k__BackingField'
+    static const int FIELD__InShiftDirection = 11;
     // renamed backing field '<AutoPush>k__BackingField'
     static const int FIELD__AutoPush = 12;
     // renamed backing field '<PushThreshold>k__BackingField'
@@ -288,7 +288,7 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioPr
 struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioStateMachine
 {
     static const int FIELD___block = 1;
-    static const int FIELD___sm = 2;
+    static const int FIELD___index = 2;
     static const int FIELD___owned = 3;
     static const int FIELD___disposed = 4;
     static const int FIELD___enabled = 5;
@@ -332,12 +332,12 @@ struct Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioSt
     static const int FIELD___jmpPin = 8;
     static const int FIELD___jmpPinSet = 9;
     static const int FIELD___sideSetCount = 10;
-    static const int FIELD___sideSetOpt = 11;
-    static const int FIELD___sideSetPinDirs = 12;
-    static const int FIELD___outShiftDir = 13;
+    static const int FIELD___sideSetOptional = 11;
+    static const int FIELD___sideSetPinDirections = 12;
+    static const int FIELD___outShiftDirection = 13;
     static const int FIELD___autoPull = 14;
     static const int FIELD___pullThreshold = 15;
-    static const int FIELD___inShiftDir = 16;
+    static const int FIELD___inShiftDirection = 16;
     static const int FIELD___autoPush = 17;
     static const int FIELD___pushThreshold = 18;
     static const int FIELD___wrapTarget = 19;
