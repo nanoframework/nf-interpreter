@@ -16,6 +16,16 @@ static constexpr uint32_t PioFifoIrqMask = PIO_IRQ_RXNEMPTY(0) | PIO_IRQ_RXNEMPT
 static constexpr uint32_t PioSmIrqMask = PIO_IRQ_SM(0) | PIO_IRQ_SM(1) | PIO_IRQ_SM(2) | PIO_IRQ_SM(3);
 static constexpr uint32_t PioSmIrqPos = 8u;
 
+static bool pioSmIrqRequested[PIO_MAX_BLOCK + 1];
+
+static void PioRestoreSmIrqRouting(const int block)
+{
+    if (pioSmIrqRequested[block])
+    {
+        pioEnableInterruptX(RP_PIO_BLOCK(block), PioSmIrqMask);
+    }
+}
+
 static void PioChibiOSCallback(void *param, const uint32_t flags)
 {
     const int block = reinterpret_cast<intptr_t>(param);
@@ -90,6 +100,8 @@ HRESULT Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioB
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_OPERATION);
     }
+
+    PioRestoreSmIrqRouting(block);
 
     stack.SetResult_I4(offset);
 
@@ -173,6 +185,8 @@ HRESULT Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioB
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_OPERATION);
     }
+
+    PioRestoreSmIrqRouting(block);
 
     stack.SetResult_I4(static_cast<CLR_INT32>(stateMachine->smidx));
 
@@ -289,7 +303,9 @@ HRESULT Library_nanoFramework_hardware_pico_nanoFramework_Hardware_Pico_Pio_PioB
 
     VALIDATE_PIO_BLOCK(block);
 
-    if (stack.Arg1().NumericByRef().u1 != 0)
+    pioSmIrqRequested[block] = stack.Arg1().NumericByRef().u1 != 0;
+
+    if (pioSmIrqRequested[block])
     {
         pioEnableInterruptX(RP_PIO_BLOCK(block), PioSmIrqMask);
     }
