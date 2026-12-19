@@ -13,6 +13,41 @@
 #include <sys_dev_spi_native_target.h>
 #include <hal.h>
 
+#if defined(STM32H7XX)
+// STM32H7 SPI has the half duplex direction control in HDDIR
+// NOTE: half duplex mode is not supported by the ChibiOS SPIv3 driver, so this is never used
+#define SPI_CR1_BIDIOE SPI_CR1_HDDIR
+#endif
+
+// SPI DMA errors are reported through an extension field of the SPI driver, which is set by the SPI DMA error hook
+// (see SPI_DRIVER_EXT_FIELDS in the target mcuconf.h). Targets that don't define it keep their previous behaviour.
+#if defined(SPI_DRIVER_EXT_FIELDS)
+
+static inline bool DmaErrorOccurred(SPIDriver *spip)
+{
+    return spip->dmaError;
+}
+
+static inline void ClearDmaError(SPIDriver *spip)
+{
+    spip->dmaError = false;
+}
+
+#else
+
+static inline bool DmaErrorOccurred(SPIDriver *spip)
+{
+    (void)spip;
+    return false;
+}
+
+static inline void ClearDmaError(SPIDriver *spip)
+{
+    (void)spip;
+}
+
+#endif
+
 #if defined(RP_SPI_USE_SPI0) || defined(RP_SPI_USE_SPI1)
 
 #if defined(RP_SPI_USE_SPI0)
@@ -24,10 +59,78 @@ NF_PAL_SPI SPI1_PAL;
 
 #define RP_SPI_PERI_CLK 125000000
 
+// Tidy up after completing tranfer
+// CAUTION: has to be called from thread context, never from an ISR!
+// spiReleaseBus() unlocks a mutex which is owned by the thread that acquired the bus, so calling it
+// from an ISR would operate on whatever thread happens to be running at that moment.
 static void CompleteTranfer(NF_PAL_SPI *palSpi)
 {
     spiUnselect(palSpi->Driver);
+
+    if (palSpi->TransferFailed)
+    {
+        // DMA error: stop the driver
+        spiStop(palSpi->Driver);
+        ClearDmaError(palSpi->Driver);
+    }
+
     spiReleaseBus(palSpi->Driver);
+}
+
+// Waits for the async transfer in progress to complete.
+// The completion callback always runs when the transfer ends, so there is no timeout here: the bus must never be
+// released while a transfer is still using it, no matter how long it takes (e.g. a large display update).
+static void WaitAsyncTransfer(NF_PAL_SPI *palSpi)
+{
+    osalSysLock();
+
+    if (!palSpi->AsyncTransferComplete)
+    {
+        // resumed by the completion callback
+        (void)osalThreadSuspendS(&palSpi->AsyncWaiter);
+    }
+
+    osalSysUnlock();
+}
+
+// Completes the async transfer started by the calling thread, if any, and releases the bus.
+// The bus is a mutex owned by the thread that acquired it, so only that thread can release it. Any other thread
+// returns without doing anything and gets the bus through spiAcquireBus(), once the owner has released it.
+static void CompleteAsyncTranfer(NF_PAL_SPI *palSpi)
+{
+    if (palSpi->AsyncOwner != chThdGetSelfX())
+    {
+        // no async transfer in progress, or it belongs to another thread
+        return;
+    }
+
+    WaitAsyncTransfer(palSpi);
+
+    palSpi->AsyncOwner = NULL;
+
+    CompleteTranfer(palSpi);
+}
+
+// Ends the transfer in progress, from the SPI callback (ISR context)
+static void FinishTransferFromIsr(NF_PAL_SPI *palSpi, bool failed)
+{
+    if (palSpi->ChipSelect >= 0)
+    {
+        CPU_GPIO_TogglePinState(palSpi->ChipSelect);
+    }
+
+    palSpi->TransferFailed = failed;
+
+    if (palSpi->Callback)
+    {
+        palSpi->Callback(palSpi->BusIndex);
+    }
+
+    // flag the transfer as completed and resume the thread waiting for it
+    osalSysLockFromISR();
+    palSpi->AsyncTransferComplete = true;
+    osalThreadResumeI(&palSpi->AsyncWaiter, MSG_OK);
+    osalSysUnlockFromISR();
 }
 
 static void SpiCallback(SPIDriver *spip)
@@ -57,24 +160,25 @@ static void SpiCallback(SPIDriver *spip)
         return;
     }
 
-    if (palSpi->SequentialTxRx)
+    if (DmaErrorOccurred(spip))
+    {
+        // DMA error: the driver ends the transfer and has to be reported as failed and prevent
+        // prevent the next phase of a sequential transfer from starting
+        palSpi->SequentialTxRx = false;
+
+        FinishTransferFromIsr(palSpi, true);
+    }
+    else if (palSpi->SequentialTxRx)
     {
         palSpi->SequentialTxRx = false;
-        spiStartReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+
+        osalSysLockFromISR();
+        spiStartReceiveI(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+        osalSysUnlockFromISR();
     }
     else
     {
-        CompleteTranfer(palSpi);
-
-        if (palSpi->ChipSelect >= 0)
-        {
-            CPU_GPIO_TogglePinState(palSpi->ChipSelect);
-        }
-
-        if (palSpi->Callback)
-        {
-            palSpi->Callback(palSpi->BusIndex);
-        }
+        FinishTransferFromIsr(palSpi, false);
     }
 
     NATIVE_INTERRUPT_END
@@ -193,6 +297,34 @@ HRESULT CPU_SPI_nWrite_nRead(
         NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
         bool sync = (wrc.callback == 0);
 
+        // the driver is cleared when the bus is uninitialized
+        SPIDriver *driver = palSpi->Driver;
+
+        if (driver == NULL)
+        {
+            // the bus has been uninitialized
+            NANOCLR_SET_AND_LEAVE(CLR_E_OBJECT_DISPOSED);
+        }
+
+        // complete a previous async transfer from this thread, which still holds the bus
+        // (otherwise this thread would deadlock trying to acquire a bus that it already owns)
+        CompleteAsyncTranfer(palSpi);
+
+        // acquire the bus before touching the PAL struct: it's shared by all the devices on this bus and it's also
+        // used by the completion callback of a transfer that can still be in progress
+        spiAcquireBus(driver);
+
+        if (palSpi->Driver != driver)
+        {
+            spiReleaseBus(driver);
+
+            NANOCLR_SET_AND_LEAVE(CLR_E_OBJECT_DISPOSED);
+        }
+
+        // clear the error state of the previous transfer
+        palSpi->TransferFailed = false;
+        ClearDmaError(palSpi->Driver);
+
         palSpi->BufferIs16bits = wrc.Bits16ReadWrite;
         palSpi->Callback = wrc.callback;
         palSpi->WriteSize = 0;
@@ -221,7 +353,6 @@ HRESULT CPU_SPI_nWrite_nRead(
             palSpi->Configuration.end_cb = NULL;
         }
 
-        spiAcquireBus(palSpi->Driver);
         spiStart(palSpi->Driver, &palSpi->Configuration);
         spiSelect(palSpi->Driver);
 
@@ -246,7 +377,12 @@ HRESULT CPU_SPI_nWrite_nRead(
                 else
                 {
                     spiSend(palSpi->Driver, palSpi->WriteSize, palSpi->WriteBuffer);
-                    spiReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+
+                    // receive, unless the send failed
+                    if (!DmaErrorOccurred(palSpi->Driver))
+                    {
+                        spiReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+                    }
                 }
             }
             else
@@ -261,15 +397,28 @@ HRESULT CPU_SPI_nWrite_nRead(
                 }
             }
 
+            // a DMA error fails the transfer
+            bool failed = DmaErrorOccurred(palSpi->Driver);
+            palSpi->TransferFailed = failed;
+
             CompleteTranfer(palSpi);
 
             if (wrc.DeviceChipSelect >= 0)
             {
                 CPU_GPIO_SetPinState(wrc.DeviceChipSelect, (GpioPinValue)!wrc.ChipSelectActiveState);
             }
+
+            if (failed)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_IO);
+            }
         }
         else
         {
+            // the bus stays held by this thread until the transfer completes (see CompleteAsyncTranfer)
+            palSpi->AsyncTransferComplete = false;
+            palSpi->AsyncOwner = chThdGetSelfX();
+
             if (palSpi->WriteSize != 0 && palSpi->ReadSize != 0)
             {
                 if (wrc.fullDuplex)
@@ -314,6 +463,23 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
 
     NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
 
+    if (palSpi->AsyncOwner != NULL)
+    {
+        // async transfer in progress, or completed and still holding the bus
+        if (!palSpi->AsyncTransferComplete)
+        {
+            return SPI_OP_RUNNING;
+        }
+
+        // get the result before the bus is released
+        bool failed = palSpi->TransferFailed;
+
+        // completed: release the bus (only happens if the calling thread is the one that owns it)
+        CompleteAsyncTranfer(palSpi);
+
+        return failed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
+    }
+
     switch (palSpi->Driver->state)
     {
         default:
@@ -326,6 +492,65 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
         case SPI_COMPLETE:
             return SPI_OP_COMPLETE;
     }
+}
+
+// Waits for an async transfer started by the calling thread to complete and releases the bus
+void CPU_SPI_Wait_Busy(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
+{
+    (void)sdev;
+
+    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+
+    if (palSpi != NULL)
+    {
+        CompleteAsyncTranfer(palSpi);
+    }
+}
+
+// Aborts the async transfer started by the calling thread, if any, and releases the bus.
+// DMA is stopped before the bus is released, so the transfer buffers are no longer in use when this returns.
+void CPU_SPI_Abort(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
+{
+    (void)sdev;
+
+    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+    bool aborted = false;
+
+    if (palSpi == NULL || palSpi->AsyncOwner != chThdGetSelfX())
+    {
+        // no async transfer in progress, or it belongs to another thread
+        return;
+    }
+
+    osalSysLock();
+
+    if (!palSpi->AsyncTransferComplete)
+    {
+        // stop both DMA channels
+        dmaChannelDisableX(palSpi->Driver->dmatx);
+        dmaChannelDisableX(palSpi->Driver->dmarx);
+
+        // back to ready, as spiAbortI() would do
+        palSpi->Driver->state = SPI_READY;
+
+        // the transfer is over: report it as failed
+        palSpi->SequentialTxRx = false;
+        palSpi->TransferFailed = true;
+        palSpi->AsyncTransferComplete = true;
+
+        aborted = true;
+    }
+
+    osalSysUnlock();
+
+    if (aborted && palSpi->ChipSelect >= 0)
+    {
+        // the completion callback won't run, so CS has to be de-asserted here
+        CPU_GPIO_TogglePinState(palSpi->ChipSelect);
+    }
+
+    // release the bus (and reset the driver)
+    CompleteAsyncTranfer(palSpi);
 }
 
 bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDeviceConfig)
@@ -361,25 +586,34 @@ bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDev
 
 bool CPU_SPI_Uninitialize(uint8_t busIndex)
 {
-    switch (busIndex)
+    NF_PAL_SPI *palSpi = GetNfPalfromBusIndex(busIndex);
+
+    if (palSpi == NULL)
     {
-#if defined(RP_SPI_USE_SPI0)
-        case 0:
-            spiStop(&SPID0);
-            SPI0_PAL.Driver = NULL;
-            spiReleaseBus(&SPID0);
-            break;
-#endif
-#if defined(RP_SPI_USE_SPI1)
-        case 1:
-            spiStop(&SPID1);
-            SPI1_PAL.Driver = NULL;
-            spiReleaseBus(&SPID1);
-            break;
-#endif
-        default:
-            return false;
+        // the requested SPI bus is not valid
+        return false;
     }
+
+    if (palSpi->Driver == NULL)
+    {
+        // this bus is not initialized, nothing to do here
+        return true;
+    }
+
+    SPIDriver *driver = palSpi->Driver;
+
+    // complete an async transfer from this thread, which still holds the bus
+    CompleteAsyncTranfer(palSpi);
+
+    // acquire the bus before stopping it: it can be in use by a transfer from another thread or by another (native)
+    // driver sharing it, and stopping it in the middle of a transaction would corrupt that transaction
+    spiAcquireBus(driver);
+
+    spiStop(driver);
+
+    palSpi->Driver = NULL;
+
+    spiReleaseBus(driver);
 
     return true;
 }
@@ -421,7 +655,7 @@ void CPU_SPI_GetPins(uint32_t busIndex, GPIO_PIN &clk, GPIO_PIN &miso, GPIO_PIN 
 
 HRESULT CPU_SPI_MinClockFrequency(uint32_t spiBus, int32_t *frequency)
 {
-    if (spiBus >= NUM_SPI_BUSES)
+    if (spiBus == 0 || spiBus > NUM_SPI_BUSES || !(CPU_SPI_PortsMap() & (1U << (spiBus - 1))))
     {
         return CLR_E_INVALID_PARAMETER;
     }
@@ -433,7 +667,7 @@ HRESULT CPU_SPI_MinClockFrequency(uint32_t spiBus, int32_t *frequency)
 
 HRESULT CPU_SPI_MaxClockFrequency(uint32_t spiBus, int32_t *frequency)
 {
-    if (spiBus >= NUM_SPI_BUSES)
+    if (spiBus == 0 || spiBus > NUM_SPI_BUSES || !(CPU_SPI_PortsMap() & (1U << (spiBus - 1))))
     {
         return CLR_E_INVALID_PARAMETER;
     }
@@ -474,15 +708,11 @@ NF_PAL_SPI SPI5_PAL;
 NF_PAL_SPI SPI6_PAL;
 #endif
 
-// Tidy up after completing tranfer
-static void CompleteTranfer(NF_PAL_SPI *palSpi)
+// Invalidate the cache over the read buffer, if any, so the content that DMA has transfered is the one being read
+// (only required for Cortex-M7)
+// It's safe to call this from an ISR: these are cache maintenance operations, no OS calls involved.
+static void InvalidateReadBuffer(NF_PAL_SPI *palSpi)
 {
-    // just to satisfy the driver ceremony, no actual implementation for STM32
-    spiUnselect(palSpi->Driver);
-
-    // Release the bus
-    spiReleaseBus(palSpi->Driver);
-
     // event occurred
     if (palSpi->ReadSize > 0)
     {
@@ -502,52 +732,150 @@ static void CompleteTranfer(NF_PAL_SPI *palSpi)
     }
 }
 
-// Callback used when a async opertion completes
-static void SpiCallback(SPIDriver *spip)
+// Tidy up after completing tranfer
+// CAUTION: has to be called from thread context, never from an ISR!
+// spiReleaseBus() unlocks a mutex which is owned by the thread that acquired the bus, so calling it
+// from an ISR would operate on whatever thread happens to be running at that moment.
+static void CompleteTranfer(NF_PAL_SPI *palSpi)
 {
-    (void)spip;
+    if (palSpi->TransferFailed)
+    {
+        // DMA error: the driver is left active, stop the transfer to get it back to ready...
+        (void)spiStopTransfer(palSpi->Driver, NULL);
+    }
 
-    NATIVE_INTERRUPT_START
+    spiUnselect(palSpi->Driver);
 
-    NF_PAL_SPI *palSpi = NULL;
+    if (palSpi->TransferFailed)
+    {
+        // ... and stop the driver, which releases its DMA streams and disables the peripheral
+        spiStop(palSpi->Driver);
+        ClearDmaError(palSpi->Driver);
+    }
 
-    // Find the NF_PAL_SPI * for driver
+    spiReleaseBus(palSpi->Driver);
+}
+
+// Waits for the async transfer in progress to complete.
+// The completion callback always runs when the transfer ends, so there is no timeout here: the bus must never be
+// released while a transfer is still using it, no matter how long it takes (e.g. a large display update).
+static void WaitAsyncTransfer(NF_PAL_SPI *palSpi)
+{
+    osalSysLock();
+
+    if (!palSpi->AsyncTransferComplete)
+    {
+        // resumed by the completion callback
+        (void)osalThreadSuspendS(&palSpi->AsyncWaiter);
+    }
+
+    osalSysUnlock();
+}
+
+// Completes the async transfer started by the calling thread, if any, and releases the bus.
+// The bus is a mutex owned by the thread that acquired it, so only that thread can release it. Any other thread
+// returns without doing anything and gets the bus through spiAcquireBus(), once the owner has released it.
+static void CompleteAsyncTranfer(NF_PAL_SPI *palSpi)
+{
+    if (palSpi->AsyncOwner != chThdGetSelfX())
+    {
+        // no async transfer in progress, or it belongs to another thread
+        return;
+    }
+
+    WaitAsyncTransfer(palSpi);
+
+    palSpi->AsyncOwner = nullptr;
+
+    CompleteTranfer(palSpi);
+}
+
+// Return the NF_PAL structure for an SPI driver
+// Return nullptr if the driver isn't one of the buses of the SPI PAL
+static NF_PAL_SPI *GetNfPalFromDriver(SPIDriver *spip)
+{
 #if STM32_SPI_USE_SPI1
     if (spip == &SPID1)
     {
-        palSpi = &SPI1_PAL;
+        return &SPI1_PAL;
     }
 #endif
 #if STM32_SPI_USE_SPI2
     if (spip == &SPID2)
     {
-        palSpi = &SPI2_PAL;
+        return &SPI2_PAL;
     }
 #endif
 #if STM32_SPI_USE_SPI3
     if (spip == &SPID3)
     {
-        palSpi = &SPI3_PAL;
+        return &SPI3_PAL;
     }
 #endif
 #if STM32_SPI_USE_SPI4
     if (spip == &SPID4)
     {
-        palSpi = &SPI4_PAL;
+        return &SPI4_PAL;
     }
 #endif
 #if STM32_SPI_USE_SPI5
     if (spip == &SPID5)
     {
-        palSpi = &SPI5_PAL;
+        return &SPI5_PAL;
     }
 #endif
 #if STM32_SPI_USE_SPI6
     if (spip == &SPID6)
     {
-        palSpi = &SPI6_PAL;
+        return &SPI6_PAL;
     }
 #endif
+
+    (void)spip;
+
+    return nullptr;
+}
+
+// Ends the transfer in progress, from the SPI callbacks (ISR context)
+static void FinishTransferFromIsr(NF_PAL_SPI *palSpi, bool failed)
+{
+    if (!failed)
+    {
+        // invalidate cache over the read buffer, if any
+        InvalidateReadBuffer(palSpi);
+    }
+
+    if (palSpi->ChipSelect >= 0)
+    {
+        CPU_GPIO_TogglePinState(palSpi->ChipSelect);
+    }
+
+    palSpi->TransferFailed = failed;
+
+    if (palSpi->Callback)
+    {
+        palSpi->Callback(palSpi->BusIndex);
+    }
+
+    // flag the transfer as completed and resume the thread waiting for it, if any
+    osalSysLockFromISR();
+    palSpi->AsyncTransferComplete = true;
+    osalThreadResumeI(&palSpi->AsyncWaiter, MSG_OK);
+    osalSysUnlockFromISR();
+}
+
+// Callback used when a async opertion completes
+static void SpiCallback(SPIDriver *spip)
+{
+    NATIVE_INTERRUPT_START
+
+    NF_PAL_SPI *palSpi = GetNfPalFromDriver(spip);
+
+    if (palSpi == nullptr)
+    {
+        NATIVE_INTERRUPT_END
+        return;
+    }
 
     // check if there is any Rx operation due
     if (palSpi->SequentialTxRx)
@@ -562,32 +890,38 @@ static void SpiCallback(SPIDriver *spip)
             // half duplex operation, clear output enable bit
             palSpi->Driver->spi->CR1 &= ~SPI_CR1_BIDIOE;
         }
-        spiStartReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+
+        osalSysLockFromISR();
+        spiStartReceiveI(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+        osalSysUnlockFromISR();
     }
     else
     {
         // all done here!
-
-        // Tidy up, release etc
-        CompleteTranfer(palSpi);
-
-        // if CS is to be controlled by the driver, set the GPIO
-        if (palSpi->ChipSelect >= 0)
-        {
-            // de-assert pin based on CS active level
-            CPU_GPIO_TogglePinState(palSpi->ChipSelect);
-        }
-
-        // fire callback for SPI transaction complete
-        // only if callback set
-        if (palSpi->Callback)
-        {
-            palSpi->Callback(palSpi->BusIndex);
-        }
+        FinishTransferFromIsr(palSpi, false);
     }
 
     NATIVE_INTERRUPT_END
 };
+
+// Callback used when an async operation fails with a DMA error
+// (only reached when the target DMA error hook doesn't halt the system, see mcuconf.h)
+static void SpiErrorCallback(SPIDriver *spip)
+{
+    NATIVE_INTERRUPT_START
+
+    NF_PAL_SPI *palSpi = GetNfPalFromDriver(spip);
+
+    if (palSpi != nullptr)
+    {
+        // the Rx phase of a sequential transfer won't happen
+        palSpi->SequentialTxRx = false;
+
+        FinishTransferFromIsr(palSpi, true);
+    }
+
+    NATIVE_INTERRUPT_END
+}
 
 // Computes the SPI peripheral baud rate according to the requested frequency
 uint16_t ComputeBaudRate(SPI_DEVICE_CONFIGURATION &config, int32_t &actualFrequency)
@@ -639,15 +973,40 @@ uint16_t ComputeBaudRate(SPI_DEVICE_CONFIGURATION &config, int32_t &actualFreque
 
 #elif defined(STM32H7XX)
 
-    // SP1, SPI4, SPI5 and SPI6 are feed by APB2 (STM32_PCLK2)
-    actualFrequency = STM32_PCLK2;
-    maxSpiFrequency = STM32_SPI456_MAX;
-
-    // SPI1, SPI2 and SPI3 are feed by APB1 (STM32_PCLK1)
-    if (busIndex == 2 || busIndex == 3)
+    // SPI1, SPI2 and SPI3 are feed by the SPI123 kernel clock
+    // SPI4 and SPI5 are feed by the SPI45 kernel clock
+    // SPI6 is feed by the SPI6 kernel clock
+    switch (busIndex)
     {
-        actualFrequency = STM32_PCLK1;
-        maxSpiFrequency = STM32_SPI123_MAX;
+        case 1:
+            actualFrequency = STM32_SPI1CLK;
+            maxSpiFrequency = STM32_SPI123_MAX;
+            break;
+
+        case 2:
+            actualFrequency = STM32_SPI2CLK;
+            maxSpiFrequency = STM32_SPI123_MAX;
+            break;
+
+        case 3:
+            actualFrequency = STM32_SPI3CLK;
+            maxSpiFrequency = STM32_SPI123_MAX;
+            break;
+
+        case 4:
+            actualFrequency = STM32_SPI4CLK;
+            maxSpiFrequency = STM32_SPI456_MAX;
+            break;
+
+        case 5:
+            actualFrequency = STM32_SPI5CLK;
+            maxSpiFrequency = STM32_SPI456_MAX;
+            break;
+
+        default:
+            actualFrequency = STM32_SPI6CLK;
+            maxSpiFrequency = STM32_SPI456_MAX;
+            break;
     }
 
 #elif defined(STM32L4XX)
@@ -693,8 +1052,13 @@ uint16_t ComputeBaudRate(SPI_DEVICE_CONFIGURATION &config, int32_t &actualFreque
         }
     }
 
+#if defined(STM32H7XX)
+    // the baud rate bits (MBR) are in CFG1, caller has to shift the divider value
+    return divider;
+#else
     // the baud rate bits are in the position B5:3 so need to left shit the divider value
     return divider << 3;
+#endif
 }
 
 // Return the NF_PAL structure for busIndex
@@ -756,6 +1120,58 @@ NF_PAL_SPI *GetNfPalfromBusIndex(uint8_t busIndex)
 void GetSPIConfig(SPI_DEVICE_CONFIGURATION &config, SPI_WRITE_READ_SETTINGS &wrc, SPIConfig *llConfig)
 {
     int32_t actualFrequency;
+
+#if defined(STM32H7XX)
+
+    // clear values
+    llConfig->cfg1 = 0;
+    llConfig->cfg2 = 0;
+
+    // SPI mode
+    switch (config.Spi_Mode)
+    {
+        case SpiMode_Mode1:
+            llConfig->cfg2 |= SPI_CFG2_CPHA;
+            break;
+
+        case SpiMode_Mode2:
+            llConfig->cfg2 |= SPI_CFG2_CPOL;
+            break;
+
+        case SpiMode_Mode3:
+            llConfig->cfg2 |= SPI_CFG2_CPHA | SPI_CFG2_CPOL;
+            break;
+
+        default: // Default to Mode0 if invalid mode specified
+            break;
+    }
+
+    // compute baud rate of SPI peripheral according to the requested frequency
+    llConfig->cfg1 |= (uint32_t)ComputeBaudRate(config, actualFrequency) << SPI_CFG1_MBR_Pos;
+
+    // set data transfer length according passed setting
+    // DSIZE holds the number of bits in the data frame minus 1
+    if (wrc.Bits16ReadWrite)
+    {
+        // Set data transfer length to 16 bits
+        llConfig->cfg1 |= (16U - 1U) << SPI_CFG1_DSIZE_Pos;
+
+        // Sets the order of bytes transmission : MSB first or LSB first
+        int bitOrder = config.DataOrder16;
+        if (bitOrder == DataBitOrder_LSB)
+        {
+            llConfig->cfg2 |= SPI_CFG2_LSBFRST;
+        }
+    }
+    else
+    {
+        // set transfer length to 8bits
+        llConfig->cfg1 |= (8U - 1U) << SPI_CFG1_DSIZE_Pos;
+    }
+
+    // half duplex mode is not supported by the ChibiOS SPIv3 driver (COMM bits are forced to full duplex)
+
+#else
 
     // clear values
     llConfig->cr1 = 0;
@@ -823,8 +1239,11 @@ void GetSPIConfig(SPI_DEVICE_CONFIGURATION &config, SPI_WRITE_READ_SETTINGS &wrc
 #endif
     }
 
+#endif
+
     // Create the low level configuration
     llConfig->data_cb = SpiCallback;
+    llConfig->error_cb = SpiErrorCallback;
 }
 
 // Performs a read/write operation on 8-bit word data.
@@ -862,6 +1281,32 @@ HRESULT CPU_SPI_nWrite_nRead(
         NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
         bool sync = (wrc.callback == 0); // If callback then use aync operation
 
+        SPIDriver *driver = palSpi->Driver;
+
+        if (driver == nullptr)
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_OBJECT_DISPOSED);
+        }
+
+        // complete a previous async transfer from this thread, which still holds the bus
+        // (otherwise this thread would deadlock trying to acquire a bus that it already owns)
+        CompleteAsyncTranfer(palSpi);
+
+        // acquire the bus before touching the PAL struct: it's shared by all the devices on this bus and it's also
+        // used by the completion callback of a transfer that can still be in progress
+        spiAcquireBus(driver);
+
+        if (palSpi->Driver != driver)
+        {
+            spiReleaseBus(driver);
+
+            NANOCLR_SET_AND_LEAVE(CLR_E_OBJECT_DISPOSED);
+        }
+
+        // clear transfer error state
+        palSpi->TransferFailed = false;
+        ClearDmaError(palSpi->Driver);
+
         // Save width of transfer
         palSpi->BufferIs16bits = wrc.Bits16ReadWrite;
 
@@ -887,10 +1332,11 @@ HRESULT CPU_SPI_nWrite_nRead(
         // set bus config flag
         busConfigIsHalfDuplex = palSpi->BusConfiguration == SpiBusConfiguration_HalfDuplex;
 
-        // Clear callback if sync
+        // Clear callbacks if sync
         if (sync)
         {
             palSpi->Configuration.data_cb = NULL;
+            palSpi->Configuration.error_cb = NULL;
         }
 
         if (writeBuffer != NULL)
@@ -922,8 +1368,7 @@ HRESULT CPU_SPI_nWrite_nRead(
             }
         }
 
-        // because the bus access is shared, acquire and select the appropriate bus
-        spiAcquireBus(palSpi->Driver);
+        // configure the bus for this device (the bus was acquired above)
         spiStart(palSpi->Driver, &palSpi->Configuration);
 
         // just to satisfy the driver ceremony, no actual implementation for STM32
@@ -965,14 +1410,17 @@ HRESULT CPU_SPI_nWrite_nRead(
 
                     spiSend(palSpi->Driver, palSpi->WriteSize, palSpi->WriteBuffer);
 
-                    // receive operation
-                    if (busConfigIsHalfDuplex)
+                    // receive operation, unless the send failed
+                    if (!DmaErrorOccurred(palSpi->Driver))
                     {
-                        // half duplex operation, set output enable
-                        palSpi->Driver->spi->CR1 &= ~SPI_CR1_BIDIOE;
-                    }
+                        if (busConfigIsHalfDuplex)
+                        {
+                            // half duplex operation, set output enable
+                            palSpi->Driver->spi->CR1 &= ~SPI_CR1_BIDIOE;
+                        }
 
-                    spiReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+                        spiReceive(palSpi->Driver, palSpi->ReadSize, palSpi->ReadBuffer);
+                    }
                 }
             }
             else
@@ -1002,7 +1450,17 @@ HRESULT CPU_SPI_nWrite_nRead(
                 }
             }
 
-            // Release bus & cacheBufferInvalidate etc
+            // a DMA error fails the transfer
+            bool failed = DmaErrorOccurred(palSpi->Driver);
+            palSpi->TransferFailed = failed;
+
+            if (!failed)
+            {
+                // invalidate cache over the read buffer, if any
+                InvalidateReadBuffer(palSpi);
+            }
+
+            // Release bus etc
             CompleteTranfer(palSpi);
 
             // if CS is to be controlled by the driver, set the GPIO
@@ -1011,12 +1469,21 @@ HRESULT CPU_SPI_nWrite_nRead(
                 // de-assert pin based on CS active level
                 CPU_GPIO_SetPinState(wrc.DeviceChipSelect, (GpioPinValue)!wrc.ChipSelectActiveState);
             }
+
+            if (failed)
+            {
+                NANOCLR_SET_AND_LEAVE(CLR_E_IO);
+            }
         }
         else
         {
             // Start an Asyncronous SPI transfer
             // perform SPI operation using driver's ASYNC API
             // Completed on calling Spi Callback
+
+            // the bus stays held by this thread until the transfer completes (see CompleteAsyncTranfer)
+            palSpi->AsyncTransferComplete = false;
+            palSpi->AsyncOwner = chThdGetSelfX();
 
             // if CS is to be controlled by the driver, set the GPIO
             if (wrc.DeviceChipSelect >= 0)
@@ -1095,6 +1562,22 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
     NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
     SPI_OP_STATUS os;
 
+    if (palSpi->AsyncOwner != nullptr)
+    {
+        // async transfer in progress, or completed and still holding the bus
+        if (!palSpi->AsyncTransferComplete)
+        {
+            return SPI_OP_RUNNING;
+        }
+
+        bool failed = palSpi->TransferFailed;
+
+        // completed: release the bus
+        CompleteAsyncTranfer(palSpi);
+
+        return failed ? SPI_OP_FAILED : SPI_OP_COMPLETE;
+    }
+
     switch (palSpi->Driver->state)
     {
         default:
@@ -1113,6 +1596,60 @@ SPI_OP_STATUS CPU_SPI_OP_Status(uint8_t busIndex, uint32_t deviceHandle)
             break;
     }
     return os;
+}
+
+// Waits for an async transfer started by the calling thread to complete and releases the bus
+void CPU_SPI_Wait_Busy(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
+{
+    (void)sdev;
+
+    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+
+    if (palSpi != nullptr)
+    {
+        CompleteAsyncTranfer(palSpi);
+    }
+}
+
+// Aborts the async transfer started by the calling thread, if any, and releases the bus.
+// DMA is stopped before the bus is released, so the transfer buffers are no longer in use when this returns.
+void CPU_SPI_Abort(uint32_t deviceHandle, SPI_DEVICE_CONFIGURATION &sdev)
+{
+    (void)sdev;
+
+    NF_PAL_SPI *palSpi = (NF_PAL_SPI *)deviceHandle;
+    bool aborted = false;
+
+    if (palSpi == nullptr || palSpi->AsyncOwner != chThdGetSelfX())
+    {
+        // no async transfer in progress, or it belongs to another thread
+        return;
+    }
+
+    osalSysLock();
+
+    if (!palSpi->AsyncTransferComplete)
+    {
+        // stop the transfer,
+        (void)spiStopTransferI(palSpi->Driver, NULL);
+
+        // the transfer is over: report it as failed
+        palSpi->SequentialTxRx = false;
+        palSpi->TransferFailed = true;
+        palSpi->AsyncTransferComplete = true;
+
+        aborted = true;
+    }
+
+    osalSysUnlock();
+
+    if (aborted && palSpi->ChipSelect >= 0)
+    {
+        CPU_GPIO_TogglePinState(palSpi->ChipSelect);
+    }
+
+    // release the bus
+    CompleteAsyncTranfer(palSpi);
 }
 
 bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDeviceConfig)
@@ -1195,61 +1732,33 @@ bool CPU_SPI_Initialize(uint8_t busIndex, const SPI_DEVICE_CONFIGURATION &spiDev
 bool CPU_SPI_Uninitialize(uint8_t busIndex)
 {
     // get the PAL struct for the SPI bus
-    // bus index is 0 based, here it's 1 based
-    switch (busIndex + 1)
+    NF_PAL_SPI *palSpi = GetNfPalfromBusIndex(busIndex);
+
+    if (palSpi == nullptr)
     {
-#if STM32_SPI_USE_SPI1
-        case 1:
-            spiStop(&SPID1);
-            SPI1_PAL.Driver = NULL;
-            spiReleaseBus(&SPID1);
-            break;
-#endif
-
-#if STM32_SPI_USE_SPI2
-        case 2:
-            spiStop(&SPID2);
-            SPI2_PAL.Driver = NULL;
-            spiReleaseBus(&SPID2);
-            break;
-#endif
-
-#if STM32_SPI_USE_SPI3
-        case 3:
-            spiStop(&SPID3);
-            SPI3_PAL.Driver = NULL;
-            spiReleaseBus(&SPID3);
-            break;
-#endif
-
-#if STM32_SPI_USE_SPI4
-        case 4:
-            spiStop(&SPID4);
-            SPI4_PAL.Driver = NULL;
-            spiReleaseBus(&SPID4);
-            break;
-#endif
-
-#if STM32_SPI_USE_SPI5
-        case 5:
-            spiStop(&SPID5);
-            SPI5_PAL.Driver = NULL;
-            spiReleaseBus(&SPID5);
-            break;
-#endif
-
-#if STM32_SPI_USE_SPI6
-        case 6:
-            spiStop(&SPID6);
-            SPI6_PAL.Driver = NULL;
-            spiReleaseBus(&SPID6);
-            break;
-#endif
-
-        default:
-            // the requested SPI bus is not valid
-            return false;
+        return false;
     }
+
+    if (palSpi->Driver == nullptr)
+    {
+        // this bus is not initialized, nothing to do here
+        return true;
+    }
+
+    SPIDriver *driver = palSpi->Driver;
+
+    // complete an async transfer from this thread, which still holds the bus
+    CompleteAsyncTranfer(palSpi);
+
+    // acquire the bus before stopping it: it can be in use by a transfer from another thread
+    // or by another driver sharing it
+    spiAcquireBus(driver);
+
+    spiStop(driver);
+
+    palSpi->Driver = nullptr;
+
+    spiReleaseBus(driver);
 
     return true;
 }

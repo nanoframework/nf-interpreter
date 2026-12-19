@@ -44,44 +44,49 @@ pin.Write(PinValue.High);
 
 ### SPI Bus Configuration
 
-| Bus | Function | GPIO | Pico Pin |
-|-----|----------|------|----------|
-| SPI0 | SCK | GP18 | 24 |
-| SPI0 | MOSI | GP19 | 25 |
-| SPI0 | MISO | GP16 | 21 |
-| SPI1 | SCK | GP10 | 14 |
-| SPI1 | MOSI | GP11 | 15 |
-| SPI1 | MISO | GP12 | 16 |
+SPI bus IDs are 1-based in nanoFramework: SPI1 (bus ID 1) maps to hardware bus 0, and SPI2 (bus ID 2) maps to hardware bus 1.
+Use these IDs with both `SpiDevice.Create` and `SpiDevice.GetBusInfo`.
+In the table below, **Bus** is the hardware peripheral number and **SPI** is the nanoFramework name to use.
+
+| Bus | SPI | Function | GPIO | Pico Pin |
+|-----|-----|----------|------|----------|
+| 0 | SPI1 | SCK | GP18 | 24 |
+| 0 | SPI1 | MOSI | GP19 | 25 |
+| 0 | SPI1 | MISO | GP16 | 21 |
+| 1 | SPI2 | SCK | GP10 | 14 |
+| 1 | SPI2 | MOSI | GP11 | 15 |
+| 1 | SPI2 | MISO | GP12 | 16 |
 
 ```csharp
 // SPI0 example
-var settings = new SpiConnectionSettings(0, chipSelectPin);  // bus 0 = SPI0
+var settings = new SpiConnectionSettings(1, chipSelectPin);  // nanoFramework SPI1 = hardware SPI0
 settings.ClockFrequency = 1_000_000;
 var spi = SpiDevice.Create(settings);
 ```
 
 ### I2C Bus Configuration
 
-| Bus | Function | GPIO | Pico Pin |
-|-----|----------|------|----------|
-| I2C0 | SDA | GP4 | 6 |
-| I2C0 | SCL | GP5 | 7 |
-| I2C1 | SDA | GP6 | 9 |
-| I2C1 | SCL | GP7 | 10 |
+I2C bus IDs are 1-based in nanoFramework: I2C1 (bus ID 1) maps to hardware bus 0, and I2C2 (bus ID 2) maps to hardware bus 1.
+In the table below, **Bus** is the hardware peripheral number and **I2C** is the nanoFramework name to use.
+
+| Bus | I2C | Function | GPIO | Pico Pin |
+|-----|-----|----------|------|----------|
+| 0 | I2C1 | SDA | GP4 | 6 |
+| 0 | I2C1 | SCL | GP5 | 7 |
+| 1 | I2C2 | SDA | GP6 | 9 |
+| 1 | I2C2 | SCL | GP7 | 10 |
 
 ```csharp
-// I2C0 example (bus index 0)
-var settings = new I2cConnectionSettings(0, 0x48);  // bus 0 = I2C0
+// I2C1 example (hardware I2C0)
+var settings = new I2cConnectionSettings(1, 0x48);  // bus 1 = I2C1 = hardware I2C0
 var device = I2cDevice.Create(settings);
 ```
-
-> **Note:** I2C buses are 0-indexed on RP2040. Bus 0 = I2C0, Bus 1 = I2C1.
 
 ### PWM
 
 RP2040 has 8 PWM slices with 2 channels each (A and B). The pin-to-PWM mapping follows a simple formula:
 
-- **Slice** = GPIO number / 2
+- **Slice** = (GPIO number % 16) / 2
 - **Channel** = GPIO number % 2 (0 = A, 1 = B)
 
 | GPIO | Slice | Channel | GPIO | Slice | Channel |
@@ -111,6 +116,17 @@ pwm.Start();
 ```
 
 > **Note:** Two GPIOs sharing the same slice share the same frequency but can have different duty cycles.
+
+The driver selects the smallest 8.4 fixed-point clock divider that allows the period
+to fit in 65,535 counter ticks, then rounds the period to the nearest tick.
+The output frequency is approximately `system clock / (divider * period)`, not
+restricted to a few preset frequencies. At 125 MHz, integer frequencies from 8 Hz
+to 62.5 MHz are supported; requests outside this range are rejected.
+
+Changing `Frequency` on a running channel keeps both channels on the slice active
+with their existing duty cycles (rounded to the new period). It changes the shared
+slice frequency, so GP26 and GP27 cannot play independent pitches simultaneously.
+The slice counter restarts during the change; phase continuity is not guaranteed.
 
 ### ADC
 

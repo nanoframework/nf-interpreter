@@ -65,8 +65,17 @@ void GetI2cConfig(CLR_RT_HeapBlock *managedConfig, I2CConfig *llConfig)
     llConfig->clock_speed = busSpeed == I2cBusSpeed_StandardMode ? 100000U : 400000U;
     llConfig->duty_cycle = busSpeed == I2cBusSpeed_StandardMode ? STD_DUTY_CYCLE : FAST_DUTY_CYCLE_2;
 
-#elif defined(STM32F7XX) || defined(STM32F3XX) || defined(STM32F0XX) || defined(STM32L0XX) || defined(STM32L4XX) ||    \
-    defined(STM32H7XX)
+#elif defined(STM32H7XX)
+
+    // Standard mode : 100 KHz, Rise time 120 ns, Fall time 25 ns, 64MHz clock source (HSI kernel clock)
+    // Fast mode : 400 KHz, Rise time 120 ns, Fall time 25 ns, 64MHz clock source (HSI kernel clock)
+    // requires the I2C kernel clock set to HSI_KER_CK in mcuconf.h (STM32_I2C4SEL, STM32_I2C1235SEL)
+    // NOTE: ChibiOS 21.11 only supports PCLK1 for STM32_I2C1235SEL, so only I2C4 can use these timings
+    llConfig->timingr = busSpeed == I2cBusSpeed_StandardMode ? 0xF0421313 : 0x7031060A;
+    llConfig->cr1 = 0;
+    llConfig->cr2 = 0;
+
+#elif defined(STM32F7XX) || defined(STM32F3XX) || defined(STM32F0XX) || defined(STM32L0XX) || defined(STM32L4XX)
 
     // Standard mode : 100 KHz, Rise time 120 ns, Fall time 25 ns, 54MHz clock source
     // Fast mode : 400 KHz, Rise time 120 ns, Fall time 25 ns, 54MHz clock source
@@ -183,8 +192,9 @@ HRESULT Library_sys_dev_i2c_native_System_Device_I2c_I2cDevice::NativeInit___VOI
     // the same bus just using different addresses
     switch (busIndex)
     {
+// RP bus IDs are 1 based: bus 1 is hardware I2C0 and bus 2 is hardware I2C1
 #if defined(RP_I2C_USE_I2C0)
-        case 0:
+        case 1:
             if (I2C0_PAL.Driver == NULL)
             {
                 ConfigPins_I2C0();
@@ -197,7 +207,7 @@ HRESULT Library_sys_dev_i2c_native_System_Device_I2c_I2cDevice::NativeInit___VOI
             break;
 #endif
 #if defined(RP_I2C_USE_I2C1)
-        case 1:
+        case 2:
             if (I2C1_PAL.Driver == NULL)
             {
                 ConfigPins_I2C1();
@@ -313,7 +323,7 @@ HRESULT Library_sys_dev_i2c_native_System_Device_I2c_I2cDevice::NativeDispose___
     switch (busIndex)
     {
 #if defined(RP_I2C_USE_I2C0)
-        case 0:
+        case 1:
             I2C0_DeviceCounter--;
 
             if (I2C0_DeviceCounter == 0)
@@ -324,7 +334,7 @@ HRESULT Library_sys_dev_i2c_native_System_Device_I2c_I2cDevice::NativeDispose___
             break;
 #endif
 #if defined(RP_I2C_USE_I2C1)
-        case 1:
+        case 2:
             I2C1_DeviceCounter--;
 
             if (I2C1_DeviceCounter == 0)
@@ -446,12 +456,12 @@ HRESULT Library_sys_dev_i2c_native_System_Device_I2c_I2cDevice::
     switch (busIndex)
     {
 #if defined(RP_I2C_USE_I2C0)
-        case 0:
+        case 1:
             palI2c = &I2C0_PAL;
             break;
 #endif
 #if defined(RP_I2C_USE_I2C1)
-        case 1:
+        case 2:
             palI2c = &I2C1_PAL;
             break;
 #endif

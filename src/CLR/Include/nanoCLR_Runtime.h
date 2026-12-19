@@ -944,7 +944,7 @@ struct CLR_RT_UnicodeHelper
 
     //--//
 
-    bool ConvertFromUTF8(int iMaxChars, bool fJustMove, int iMaxBytes = -1);
+    bool ConvertFromUTF8(int iMaxChars, bool fJustMove, int iMaxBytes = -1, bool fFlush = true);
     bool ConvertToUTF8(int iMaxChars, bool fJustMove);
 
     bool MoveBackwardInUTF8(const char *utf8StringStart, int iMaxChars);
@@ -2661,11 +2661,7 @@ struct CLR_RT_GarbageCollector
         CLR_UINT8 *m_start;
         CLR_UINT8 *m_end;
         CLR_UINT8 *m_destination;
-#ifdef _WIN64
-        CLR_UINT64 m_offset;
-#else
-        CLR_UINT32 m_offset;
-#endif
+        ptrdiff_t m_offset;
     };
 
     //--//
@@ -3499,6 +3495,8 @@ typedef enum Events
     Event_IO                = 0x00008000,
     Event_I2cSlave          = 0x00010000,
     Event_RmtRx             = 0x00020000,
+    Event_EspNow            = 0x00040000,
+    Event_Camera            = 0x00080000,
     Event_AppDomain         = 0x02000000,
     Event_Socket            = 0x20000000,
     Event_IdleCPU           = 0x40000000,
@@ -3844,10 +3842,10 @@ struct CLR_RT_ExecutionEngine
     HRESULT InitTimeout(CLR_INT64 &timeExpire, const CLR_INT64 &timeout);
     HRESULT InitTimeout(CLR_INT64 &timeExpire, CLR_INT32 timeout);
 
-    static bool IsInstanceOf(CLR_RT_TypeDescriptor &desc, CLR_RT_TypeDescriptor &descTarget, bool isInstInstruction);
+    static bool IsInstanceOf(CLR_RT_TypeDescriptor desc, CLR_RT_TypeDescriptor descTarget);
     static bool IsInstanceOf(const CLR_RT_TypeDef_Index &cls, const CLR_RT_TypeDef_Index &clsTarget);
     static bool IsInstanceOf(CLR_RT_HeapBlock &obj, const CLR_RT_TypeDef_Index &clsTarget);
-    static bool IsInstanceOf(CLR_RT_HeapBlock &obj, CLR_RT_Assembly *assm, CLR_UINT32 token, bool isInstInstruction);
+    static bool IsInstanceOf(CLR_RT_HeapBlock &obj, CLR_RT_Assembly *assm, CLR_UINT32 token);
 
     static HRESULT CastToType(CLR_RT_HeapBlock &ref, CLR_UINT32 tk, CLR_RT_Assembly *assm, bool isInstInstruction);
 
@@ -3969,17 +3967,16 @@ extern CLR_UINT32 g_buildCRC;
 // CT_ASSERT macro generates a compiler error in case the size of any structure changes.
 //
 
-#ifdef _WIN64
+#if defined(_MSC_VER) && defined(NANOCLR_64BIT_POINTERS)
+// packed to 4 bytes (see #pragma pack above)
 CT_ASSERT(sizeof(struct CLR_RT_HeapBlock) == 20)
-#elif defined(PLATFORM_POSIX_HOST) && defined(__LP64__)
-// 64-bit POSIX host: HeapBlock layout will be determined during port; skip size check
+#elif defined(NANOCLR_64BIT_POINTERS)
+CT_ASSERT(sizeof(struct CLR_RT_HeapBlock) == 24)
 #else
 CT_ASSERT(sizeof(struct CLR_RT_HeapBlock) == 12)
-#endif // _WIN64
-
-#if !defined(PLATFORM_POSIX_HOST) || !defined(__LP64__)
-CT_ASSERT(sizeof(CLR_RT_HeapBlock_Raw) == sizeof(struct CLR_RT_HeapBlock))
 #endif
+
+CT_ASSERT(sizeof(CLR_RT_HeapBlock_Raw) == sizeof(struct CLR_RT_HeapBlock))
 
 #if defined(NANOCLR_TRACE_MEMORY_STATS)
 #define NANOCLR_TRACE_MEMORY_STATS_EXTRA_SIZE sizeof(const char *)
@@ -3987,7 +3984,11 @@ CT_ASSERT(sizeof(CLR_RT_HeapBlock_Raw) == sizeof(struct CLR_RT_HeapBlock))
 #define NANOCLR_TRACE_MEMORY_STATS_EXTRA_SIZE 0
 #endif
 
-#if defined(__GNUC__) && !defined(PLATFORM_POSIX_HOST) // Gcc compiler uses 8 bytes for a function pointer
+// GCC and Clang use two pointers for a pointer to member function (m_relocate)
+#if defined(__GNUC__) && defined(NANOCLR_64BIT_POINTERS)
+CT_ASSERT(sizeof(CLR_RT_DataTypeLookup) == 32 + NANOCLR_TRACE_MEMORY_STATS_EXTRA_SIZE)
+
+#elif defined(__GNUC__)
 CT_ASSERT(sizeof(CLR_RT_DataTypeLookup) == 20 + NANOCLR_TRACE_MEMORY_STATS_EXTRA_SIZE)
 
 #elif defined(VIRTUAL_DEVICE) && defined(NANOCLR_TRACE_MEMORY_STATS)
@@ -4007,13 +4008,7 @@ CT_ASSERT(sizeof(CLR_RT_DataTypeLookup) == 16 + NANOCLR_TRACE_MEMORY_STATS_EXTRA
 #endif // _WIN64
 
 #else
-
-#if defined(PLATFORM_POSIX_HOST) && defined(__LP64__)
-// 64-bit POSIX host: structure sizes will differ from embedded ARM; skip checks during port.
-#else
 !ERROR
-#endif
-
 #endif
 
 //--//

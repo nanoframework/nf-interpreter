@@ -6,18 +6,32 @@
 // ESP32-P4 doesn't currently have smartconfig support
 #if !defined(CONFIG_SOC_WIRELESS_HOST_SUPPORTED)
 
-#include <nanoHAL.h>
+#include "NF_ESP32_Network.h"
+#include <atomic>
 #include <esp_smartconfig.h>
 
-static const int ESPTOUCH_DONE_BIT = BIT1;
 static const char *TAG = "sc";
 
-static EventGroupHandle_t sc_wifi_event_group;
+enum class SmartConfigState
+{
+    Stopped,
+    Starting,
+    Started,
+    StopRequested,
+    Stopping,
+};
+
+static std::atomic<SmartConfigState> s_smartConfigState(SmartConfigState::Stopped);
+
+static void StopSmartConfig(bool fromEventHandler);
 
 static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     smartconfig_event_got_ssid_pswd_t *gotSsidAndPswd;
-    wifi_config_t wifiConfig;
+    // Needed buffers for SSID and password with null terminators
+    char ssid[33] = {};
+    char password[65] = {};
+    int result;
 
     // we only care about SC_EVENTs
     if (event_base == SC_EVENT)
@@ -30,27 +44,25 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
 
             case SC_EVENT_GOT_SSID_PSWD:
                 ESP_LOGI(TAG, "SC_EVENT_GOT_SSID_PSWD");
-                break;
 
                 // get event data
                 gotSsidAndPswd = (smartconfig_event_got_ssid_pswd_t *)event_data;
 
-                // clear memory for wifiConfig
-                memset(&wifiConfig, 0, sizeof(wifiConfig));
-
-                // copy from event
-                memcpy(wifiConfig.sta.ssid, gotSsidAndPswd->ssid, sizeof(wifiConfig.sta.ssid));
-                memcpy(wifiConfig.sta.password, gotSsidAndPswd->password, sizeof(wifiConfig.sta.password));
-
-                ESP_LOGI(TAG, "SSID:%s", wifiConfig.sta.ssid);
-                ESP_LOGI(TAG, "PASSWORD:%s", wifiConfig.sta.password);
+                // SmartConfig fields can fill their buffers without a terminator.
+                memcpy(ssid, gotSsidAndPswd->ssid, sizeof(gotSsidAndPswd->ssid));
+                memcpy(password, gotSsidAndPswd->password, sizeof(gotSsidAndPswd->password));
 
                 // Try to connect and Save config
-                Network_Interface_Start_Connect(
+                result = Network_Interface_Start_Connect(
                     0,
-                    (const char *)wifiConfig.sta.ssid,
-                    (const char *)wifiConfig.sta.password,
-                    NETWORK_CONNECT_SAVE_CONFIG + NETWORK_CONNECT_RECONNECT);
+                    ssid,
+                    password,
+                    NETWORK_CONNECT_SAVE_CONFIG | NETWORK_CONNECT_RECONNECT);
+
+                if (result != ESP_OK)
+                {
+                    ESP_LOGE(TAG, "Unable to connect using SmartConfig credentials - result %d", result);
+                }
 
                 // done here
                 break;
@@ -58,8 +70,7 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
             case SC_EVENT_SEND_ACK_DONE:
                 ESP_LOGI(TAG, "SC_EVENT_SEND_ACK_DONE");
 
-                // set bit to stop smart config task
-                xEventGroupSetBits(sc_wifi_event_group, ESPTOUCH_DONE_BIT);
+                StopSmartConfig(true);
 
                 break;
 
@@ -70,39 +81,84 @@ static void event_handler(void *arg, esp_event_base_t event_base, int32_t event_
     }
 }
 
-void smartconfig_task(void *parm)
+static void FinishSmartConfigStop()
 {
-    EventBits_t uxBits;
+    ESP_ERROR_CHECK(esp_smartconfig_stop());
+    ESP_ERROR_CHECK(esp_event_handler_unregister(SC_EVENT, ESP_EVENT_ANY_ID, &event_handler));
 
-    ESP_ERROR_CHECK(esp_smartconfig_set_type(SC_TYPE_ESPTOUCH));
+    s_smartConfigState.store(SmartConfigState::Stopped);
+    ESP_LOGI(TAG, "smartconfig over");
+}
 
-    smartconfig_start_config_t cfg = SMARTCONFIG_START_CONFIG_DEFAULT();
-
-    ESP_ERROR_CHECK(esp_smartconfig_start(&cfg));
-
-    sc_wifi_event_group = xEventGroupCreate();
-    ESP_ERROR_CHECK(esp_event_handler_register(SC_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
-
-    while (1)
+static void StopSmartConfig(bool fromEventHandler)
+{
+    for (;;)
     {
-        uxBits = xEventGroupWaitBits(sc_wifi_event_group, ESPTOUCH_DONE_BIT, true, false, portMAX_DELAY);
+        SmartConfigState state = s_smartConfigState.load();
 
-        if (uxBits & ESPTOUCH_DONE_BIT)
+        if (state == SmartConfigState::Stopped)
         {
-            ESP_LOGI(TAG, "smartconfig over");
-
-            esp_smartconfig_stop();
-
-            vEventGroupDelete(sc_wifi_event_group);
-
-            vTaskDelete(NULL);
+            return;
         }
+
+        if (state == SmartConfigState::Started &&
+            s_smartConfigState.compare_exchange_strong(state, SmartConfigState::Stopping))
+        {
+            FinishSmartConfigStop();
+            return;
+        }
+
+        if (state == SmartConfigState::Starting)
+        {
+            s_smartConfigState.compare_exchange_strong(state, SmartConfigState::StopRequested);
+        }
+
+        // An event handler must not wait for another caller that may be unregistering it.
+        if (fromEventHandler)
+        {
+            return;
+        }
+
+        vTaskDelay(1);
     }
+}
+
+void NF_ESP32_Stop_wifi_smart_config(void)
+{
+    StopSmartConfig(false);
 }
 
 void NF_ESP32_Start_wifi_smart_config(void)
 {
-    xTaskCreate(smartconfig_task, "smartconfig_task", 4096, NULL, 3, NULL);
+    for (;;)
+    {
+        SmartConfigState state = SmartConfigState::Stopped;
+        if (s_smartConfigState.compare_exchange_strong(state, SmartConfigState::Starting))
+        {
+            break;
+        }
+        if (state == SmartConfigState::Started)
+        {
+            return;
+        }
+
+        vTaskDelay(1);
+    }
+
+    ESP_ERROR_CHECK(esp_smartconfig_set_type(SC_TYPE_ESPTOUCH));
+    ESP_ERROR_CHECK(esp_event_handler_register(SC_EVENT, ESP_EVENT_ANY_ID, &event_handler, NULL));
+
+    smartconfig_start_config_t cfg = SMARTCONFIG_START_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_smartconfig_start(&cfg));
+
+    HAL_AddSoftRebootHandler(NF_ESP32_Stop_wifi_smart_config);
+
+    SmartConfigState state = SmartConfigState::Starting;
+    if (!s_smartConfigState.compare_exchange_strong(state, SmartConfigState::Started))
+    {
+        s_smartConfigState.store(SmartConfigState::Stopping);
+        FinishSmartConfigStop();
+    }
 }
 
 #endif

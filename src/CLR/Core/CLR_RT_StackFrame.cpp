@@ -285,6 +285,7 @@ bool CLR_RT_StackFrame::PushInline(
         (md->flags & ~CLR_RECORD_METHODDEF::MD_HasExceptionHandlers) >=
             CLR_RECORD_METHODDEF::MD_Constructor || // Do not try to inline constructors, etc because they require
                                                     // special processing
+        (0 != (md->flags & CLR_RECORD_METHODDEF::MD_HasExceptionHandlers)) || // Exception handlers require a frame
         (0 != (md->flags & CLR_RECORD_METHODDEF::MD_Static)) || // Static methods also requires special processing
         (calleeInst.m_assm->m_nativeCode != NULL && (calleeInst.m_assm->m_nativeCode[calleeInst.Method()] !=
                                                      NULL)) || // Make sure the callee is not an internal method
@@ -319,6 +320,7 @@ bool CLR_RT_StackFrame::PushInline(
 
     // increment the evalPos pointer so that we don't corrupt the real stack
     evalPos++;
+    evalPos[0].SetObjectReference(NULL);
     assm = calleeInst.m_assm;
     ip = ipTmp;
 

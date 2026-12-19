@@ -134,7 +134,8 @@ HRESULT Library_sys_dev_wifi_native_System_Device_Wifi_WifiAdapter::
             FAULT_ON_NULL(szPassPhase);
 
             // Reconnect kind
-            reconnectionKind = stack.Arg3().NumericByRef().s4;
+            reconnectionKind =
+                stack.Arg3().NumericByRef().s4 == WifiReconnectionKind_Automatic ? NETWORK_CONNECT_RECONNECT : 0;
 
             // Set timeout for connect
             hbTimeout.SetInteger((CLR_INT64)20000 * TIME_CONVERSION__TO_MILLISECONDS);
