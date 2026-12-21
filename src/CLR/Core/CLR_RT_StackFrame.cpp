@@ -385,9 +385,18 @@ bool CLR_RT_StackFrame::PushInline(
         m_localAllocs[i] = 0;
     }
 
-    if (md->localsCount)
+    if (md->localsCount && FAILED(g_CLR_RT_ExecutionEngine.InitializeLocals(m_locals, calleeInst)))
     {
-        g_CLR_RT_ExecutionEngine.InitializeLocals(m_locals, calleeInst);
+        // undo, so the regular Push runs and reports the failure
+        RestoreFromInlineStack();
+        g_CLR_RT_EventCache.FreeInlineBuffer(m_inlineFrame);
+        m_inlineFrame = nullptr;
+
+        ip = m_IP;
+        assm = m_call.assembly;
+        evalPos--;
+
+        return false;
     }
 
     m_flags |= CLR_RT_StackFrame::c_MethodKind_Inlined;
