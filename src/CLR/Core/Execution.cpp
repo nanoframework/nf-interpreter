@@ -2695,19 +2695,33 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                     CLR_RT_TypeSpec_Index genericTSIndex = {};
                     bool foundGenericTypeSpec = false;
 
-                    if (methodDefInstance.genericType && NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
-                        methodDefInstance.genericType->data != CLR_EmptyToken)
-                    {
-                        CLR_RT_TypeSpec_Instance localRow;
+                    CLR_RT_TypeSpec_Instance localRow;
 
-                        if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex) &&
-                            localRow.InitializeFromIndex(genericTSIndex))
+                    if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex) &&
+                        localRow.InitializeFromIndex(genericTSIndex))
+                    {
+                        const CLR_RT_TypeSpec_Index *ownerContext = nullptr;
+
+                        if (methodDefInstance.genericType && NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
+                            methodDefInstance.genericType->data != CLR_EmptyToken)
+                        {
+                            ownerContext = methodDefInstance.genericType;
+                        }
+
+                        if (ownerContext == nullptr &&
+                            (!NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec) || localRow.IsClosedGenericType()))
+                        {
+                            genericInstance = localRow;
+                            foundGenericTypeSpec = true;
+                        }
+                        else
                         {
                             CLR_RT_TypeSpec_Instance ownerInstance;
                             bool reuseOwner = false;
 
-                            if ((localRow.target->flags & CLR_RECORD_TYPESPEC::TS_OverOwnParameters) != 0 &&
-                                ownerInstance.InitializeFromIndex(*methodDefInstance.genericType))
+                            if (ownerContext != nullptr &&
+                                (localRow.target->flags & CLR_RECORD_TYPESPEC::TS_OverOwnParameters) != 0 &&
+                                ownerInstance.InitializeFromIndex(*ownerContext))
                             {
                                 CLR_RT_SignatureParser ownerClassParser;
                                 CLR_RT_SignatureParser localClassParser;
@@ -2726,7 +2740,7 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
 
                             if (reuseOwner)
                             {
-                                genericInstance.InitializeFromIndex(*methodDefInstance.genericType);
+                                genericInstance.InitializeFromIndex(*ownerContext);
                                 foundGenericTypeSpec = true;
                             }
                             else
@@ -2735,7 +2749,7 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
 
                                 CLR_RT_GenericInstance *closed = CLR_RT_TypeSystem::FindOrCreateGenericInstance(
                                     localRow,
-                                    methodDefInstance.genericType,
+                                    ownerContext,
                                     &methodDefInstance,
                                     &closeResult,
                                     !NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec)
@@ -2752,15 +2766,6 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                                     NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_MEMORY);
                                 }
                             }
-                        }
-                    }
-                    else
-                    {
-                        if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex))
-                        {
-                            // copy over to parameter
-                            genericInstance.InitializeFromIndex(genericTSIndex);
-                            foundGenericTypeSpec = true;
                         }
                     }
 
