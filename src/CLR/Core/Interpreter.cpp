@@ -80,6 +80,26 @@ bool g_CLR_RT_fBadStack;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static HRESULT PushWithCompaction(CLR_RT_Thread *th, CLR_RT_MethodDef_Instance &callInst)
+{
+    CLR_RT_StackFrame *caller = th->CurrentFrame();
+    HRESULT hr = CLR_RT_StackFrame::Push(th, callInst, -1);
+
+    if (hr == CLR_E_OUT_OF_MEMORY && th->CurrentFrame() == caller)
+    {
+        g_CLR_RT_ExecutionEngine.PerformHeapCompaction();
+
+        callInst.assembly = g_CLR_RT_TypeSystem.m_assemblies[callInst.Assembly() - 1];
+        callInst.target = callInst.assembly->GetMethodDef(callInst.Method());
+
+        hr = CLR_RT_StackFrame::Push(th, callInst, -1);
+    }
+
+    return hr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool CLR_RT_HeapBlock::InitObject()
 {
     NATIVE_PROFILE_CLR_CORE();
@@ -855,6 +875,13 @@ HRESULT CLR_RT_Thread::Execute_Inner()
             {
                 case CLR_RT_StackFrame::c_MethodKind_Native:
                     CLR_RT_ExecutionEngine::ExecutionConstraint_Suspend();
+
+                    // perform systematic GC and compaction under memory pressure
+                    // (g_CLR_RT_GarbageCollector.m_freeBytes refers to last time GC was run)
+                    if (g_CLR_RT_GarbageCollector.m_freeBytes < g_CLR_RT_GarbageCollector.c_memoryThreshold2)
+                    {
+                        stack->m_flags |= CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
+                    }
                     break;
 
                 case CLR_RT_StackFrame::c_MethodKind_Interpreted:
@@ -863,15 +890,12 @@ HRESULT CLR_RT_Thread::Execute_Inner()
                     break;
             }
 
-            // perform systematic GC and compaction under memory pressure
-            // (g_CLR_RT_GarbageCollector.m_freeBytes refers to last time GC was run)
-            if (g_CLR_RT_GarbageCollector.m_freeBytes < g_CLR_RT_GarbageCollector.c_memoryThreshold2)
-            {
-                stack->m_flags |= CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
-            }
-
             while (true)
             {
+                CLR_RT_StackFrame *frame = stack;
+                void *customPointer = frame->m_customPointer;
+                CLR_RT_HeapBlock *evalStackPos = frame->m_evalStackPos;
+
                 {
 #if defined(ENABLE_NATIVE_PROFILER)
                     if (stack->m_flags & CLR_RT_StackFrame::c_NativeProfiled)
@@ -904,10 +928,14 @@ HRESULT CLR_RT_Thread::Execute_Inner()
                     NANOCLR_SET_AND_LEAVE(CLR_S_THREAD_EXITED); // End of Thread.
                 }
 
-                if (hr == CLR_E_OUT_OF_MEMORY && (stack->m_flags & CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory))
+                if (hr == CLR_E_OUT_OF_MEMORY && stack == frame &&
+                    (stack->m_flags & CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory))
                 {
                     // if we have an out of memory exception, perform a compaction and restart
                     stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
+
+                    stack->m_customPointer = customPointer;
+                    stack->m_evalStackPos = evalStackPos;
 
 #if defined(NANOCLR_GC_VERBOSE)
                     CLR_Debug::Printf("\r\nGoing for heap compaction and restart.\r\n\r\n");
@@ -3100,7 +3128,7 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
 
                         WRITEBACK(stack, evalPos, ip, fDirty);
 
-                        NANOCLR_CHECK_HRESULT(CLR_RT_StackFrame::Push(th, calleeInst, -1));
+                        NANOCLR_CHECK_HRESULT(PushWithCompaction(th, calleeInst));
 
                         // Generic context priority (see CLAUDE.md "Generic context propagation"):
                         //   1. caller's TypeSpec if it owns the same TypeDef as callee
@@ -3622,9 +3650,9 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                             }
                         }
 
-                        if (FAILED(hr = CLR_RT_StackFrame::Push(th, calleeInst, -1)))
+                        if (FAILED(hr = PushWithCompaction(th, calleeInst)))
                         {
-                            if (hr == CLR_E_NOT_SUPPORTED)
+                            if (th->CurrentFrame() == stack)
                             {
                                 // no matter what, we are no longer executing a ctor
                                 stack->m_flags &= ~CLR_RT_StackFrame::c_ExecutingConstructor;
@@ -4269,7 +4297,6 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                                 NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
                             }
 
-                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
                             NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
                         }
                         else
@@ -4340,7 +4367,6 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
 
                         if (nullable != nullptr)
                         {
-                            stack->m_flags &= ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory;
                             NANOCLR_CHECK_HRESULT(CLR_RT_ExecutionEngine::UnboxNullable(evalPos[0], *nullable));
                             break;
                         }
@@ -4386,9 +4412,6 @@ HRESULT CLR_RT_Thread::Execute_IL(CLR_RT_StackFrame &stackArg)
                     CLR_UINT32 size = evalPos[0].NumericByRef().u4;
 
                     UPDATESTACK(stack, evalPos);
-
-                    stack->m_flags &=
-                        ~CLR_RT_StackFrame::c_CompactAndRestartOnOutOfMemory; // we do not need this in this case
 
                     for (int pass = 0; pass < 2; pass++)
                     {

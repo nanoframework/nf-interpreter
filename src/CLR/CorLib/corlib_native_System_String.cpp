@@ -1489,13 +1489,16 @@ HRESULT Library_corlib_native_System_String::Format___STATIC__STRING__STRING__SZ
         CLR_RT_HeapBlock_Array *texts = stack.m_evalStack[0].DereferenceArray();
         CLR_RT_HeapBlock *text = (CLR_RT_HeapBlock *)texts->GetElement(stack.m_customState - 1);
 
-        if (stack.TopValue().Dereference() != nullptr)
+        if (text->Dereference() == nullptr)
         {
-            text->SetObjectReference(stack.TopValue().Dereference());
-        }
-        else
-        {
-            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(*text, ""));
+            if (stack.TopValue().Dereference() != nullptr)
+            {
+                text->SetObjectReference(stack.TopValue().Dereference());
+            }
+            else
+            {
+                NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_String::CreateInstance(*text, ""));
+            }
         }
 
         stack.PopValue();
