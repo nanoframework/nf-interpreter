@@ -473,6 +473,17 @@ void CLR_RT_Thread::PopEH_Inner(CLR_RT_StackFrame *stack, CLR_PMETADATA ip)
     }
 }
 
+// A catch clause takes the exception only on a definite match of the type and its generic arguments.
+static bool IsCaughtBy(CLR_RT_HeapBlock &exception, CLR_UINT32 tk, const CLR_RT_MethodDef_Instance &method)
+{
+    bool isInstance;
+    CLR_RT_GenericMatch match;
+
+    return SUCCEEDED(
+               CLR_RT_ExecutionEngine::MatchTypeToken(exception, tk, method.assembly, &method, isInstance, match)) &&
+           isInstance && match == GenericMatch_Same;
+}
+
 bool CLR_RT_Thread::FindEhBlock(
     CLR_RT_StackFrame *stack,
     CLR_PMETADATA from,
@@ -548,7 +559,10 @@ bool CLR_RT_Thread::FindEhBlock(
         {
             if (ptrEh)
             {
-                eh.ConvertFromEH(stack->m_call, stack->m_IPstart, ptrEh++);
+                if (!eh.ConvertFromEH(stack->m_call, stack->m_IPstart, ptrEh++))
+                {
+                    continue;
+                }
 
                 ptrEhExt = &eh;
             }
@@ -620,7 +634,8 @@ bool CLR_RT_Thread::FindEhBlock(
                     else
                     {
                         if (ptrEhExt->IsFilter() ||
-                            CLR_RT_ExecutionEngine::IsInstanceOf(m_currentException, ptrEhExt->m_typeFilter))
+                            (ptrEhExt->IsCatch() &&
+                             IsCaughtBy(m_currentException, ptrEhExt->m_typeToken, stack->m_call)))
                         {
 #if defined(NANOCLR_TRACE_EXCEPTIONS)
                             if (CLR_EE_DBG_IS_NOT(NoStackTraceInExceptions) &&

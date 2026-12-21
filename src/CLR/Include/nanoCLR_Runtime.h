@@ -3714,7 +3714,7 @@ struct CLR_RT_SubThread : public CLR_RT_HeapBlock_Node // EVENT HEAP - NO RELOCA
 struct CLR_RT_ExceptionHandler
 {
     union {
-        CLR_RT_TypeDef_Index m_typeFilter;
+        CLR_UINT32 m_typeToken; // catch type, in the assembly of the method
         CLR_PMETADATA m_userFilterStart;
     };
     CLR_PMETADATA m_tryStart;
@@ -4664,6 +4664,14 @@ struct CLR_RT_ExecutionEngine
 
     static bool IsBoxedNullableValue(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable);
     static HRESULT UnboxNullable(CLR_RT_HeapBlock &ref, const CLR_RT_GenericInstance &nullable);
+
+    static HRESULT MatchTypeToken(
+        CLR_RT_HeapBlock &ref,
+        CLR_UINT32 tk,
+        CLR_RT_Assembly *assm,
+        const CLR_RT_MethodDef_Instance *caller,
+        bool &isInstance,
+        CLR_RT_GenericMatch &match);
 
     static HRESULT CastToType(
         CLR_RT_HeapBlock &ref,

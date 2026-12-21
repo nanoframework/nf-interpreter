@@ -3964,25 +3964,16 @@ bool CLR_RT_ExceptionHandler::ConvertFromEH(
     switch (eh.mode)
     {
         case CLR_RECORD_EH::EH_Finally:
-            m_typeFilter.Clear();
+        case CLR_RECORD_EH::EH_CatchAll:
             break;
 
         case CLR_RECORD_EH::EH_Filter:
             m_userFilterStart = ipStart + eh.filterStart;
             break;
 
-        case CLR_RECORD_EH::EH_CatchAll:
-            m_typeFilter = g_CLR_RT_WellKnownTypes.Object;
-            break;
-
         case CLR_RECORD_EH::EH_Catch:
-        {
-            CLR_RT_TypeDef_Instance cls{};
-            if (cls.ResolveToken(eh.GetToken(), owner.assembly) == false)
-                return false;
-            m_typeFilter = cls;
-        }
-        break;
+            m_typeToken = eh.GetToken();
+            break;
 
         default:
             return false;
