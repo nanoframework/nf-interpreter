@@ -2616,6 +2616,15 @@ HRESULT CLR_RT_ExecutionEngine::InitializeReference(
 
 //--//
 
+// leaves slots that the GC can safely mark
+static void NeutralizeLocals(CLR_RT_HeapBlock *locals, CLR_UINT32 count)
+{
+    for (CLR_UINT32 i = 0; i < count; i++)
+    {
+        locals[i].SetDataId(CLR_RT_HEAPBLOCK_RAW_ID(DATATYPE_I4, 0, 1));
+    }
+}
+
 HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
     CLR_RT_HeapBlock *locals,
     const CLR_RT_MethodDef_Instance &methodDefInstance)
@@ -2806,7 +2815,7 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                         cls = ownerElement.Class;
                         dt = ownerElement.DataType;
 
-                        if (dt == DATATYPE_VALUETYPE)
+                        if (dt == DATATYPE_VALUETYPE && levels == 0)
                         {
                             // Value-type generic locals need a closed generic instance for allocation.
                             NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
@@ -3004,14 +3013,7 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                     {
                         fZeroed = true;
 
-                        CLR_RT_HeapBlock *ptr = locals;
-                        CLR_RT_HeapBlock *ptrEnd = &locals[count];
-
-                        do
-                        {
-                            ptr->SetDataId(CLR_RT_HEAPBLOCK_RAW_ID(DATATYPE_I4, 0, 1));
-
-                        } while (++ptr < ptrEnd);
+                        NeutralizeLocals(locals, count);
                     }
 
                     NANOCLR_CHECK_HRESULT(NewObject(*locals, inst, &genericInstance));
@@ -3033,7 +3035,15 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
         count--;
     }
 
-    NANOCLR_NOCLEANUP();
+    NANOCLR_CLEANUP();
+
+    if (FAILED(hr))
+    {
+        // the frame stays linked, and the GC marks all of its locals
+        NeutralizeLocals(locals, count);
+    }
+
+    NANOCLR_CLEANUP_END();
 }
 
 //--//
