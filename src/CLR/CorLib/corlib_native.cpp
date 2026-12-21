@@ -522,7 +522,7 @@ const CLR_RT_NativeAssemblyData g_CLR_AssemblyNative_mscorlib =
 
 #if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0xFA2C3415,
+    0x01606614,
 
 #elif !CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 

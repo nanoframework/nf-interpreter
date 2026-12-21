@@ -10489,9 +10489,9 @@ static const struct
 } c_ArrayInterfaceDefinitions[] = {
     {"mscorlib", "IEnumerable`1"},
     {"mscorlib", "ICollection`1"},
-    {"nanoFramework.System.Collections", "IList`1"},
-    {"nanoFramework.System.Collections", "IReadOnlyCollection`1"},
-    {"nanoFramework.System.Collections", "IReadOnlyList`1"}};
+    {"mscorlib", "IList`1"},
+    {"mscorlib", "IReadOnlyCollection`1"},
+    {"mscorlib", "IReadOnlyList`1"}};
 
 static const char c_ArrayInterfaceNamespace[] = "System.Collections.Generic";
 
