@@ -4177,8 +4177,13 @@ bool CLR_RT_ExecutionEngine::IsInstanceOfToken(
         return false;
     }
 
-    // Delegate to the CLR built-in type-compatibility test
-    return CLR_RT_HeapBlock::TypeDescriptorsMatch(expectedDesc, actualDesc);
+    if (CLR_RT_HeapBlock::TypeDescriptorsMatch(expectedDesc, actualDesc))
+    {
+        return true;
+    }
+
+    // derived instances are valid for a base or interface type
+    return IsInstanceOf(actualDesc, expectedDesc);
 }
 
 // An array with a known element instantiation cast to an array of another instantiation.
