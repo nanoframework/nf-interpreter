@@ -208,6 +208,37 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
 #endif
     }
 
+    //
+    // If the arguments are in the caller's stack frame (var == 0), let's link the two.
+    //
+    if (extraBlocks < 0)
+    {
+#if defined(VIRTUAL_DEVICE)
+        if (caller->m_evalStackPos > caller->m_evalStackEnd)
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_STACK_OVERFLOW);
+        }
+#endif
+
+        //
+        // Everything is set up correctly, pop the operands.
+        //
+        stack->m_arguments = &caller->m_evalStackPos[-md->argumentsCount];
+
+        caller->m_evalStackPos = stack->m_arguments;
+
+#if defined(VIRTUAL_DEVICE)
+        if (stack->m_arguments < caller->m_evalStack)
+        {
+            NANOCLR_SET_AND_LEAVE(CLR_E_STACK_UNDERFLOW);
+        }
+#endif
+    }
+    else
+    {
+        stack->m_arguments = stack->m_evalStackEnd;
+    }
+
     if (md->localsCount)
     {
         NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.InitializeLocals(stack->m_locals, callInst));
@@ -262,37 +293,6 @@ HRESULT CLR_RT_StackFrame::Push(CLR_RT_Thread *th, const CLR_RT_MethodDef_Instan
             stack->m_flags |=
                 CLR_RT_StackFrame::c_CallerIsCompatibleForCall | CLR_RT_StackFrame::c_CallerIsCompatibleForRet;
         }
-    }
-
-    //
-    // If the arguments are in the caller's stack frame (var == 0), let's link the two.
-    //
-    if (extraBlocks < 0)
-    {
-#if defined(VIRTUAL_DEVICE)
-        if (caller->m_evalStackPos > caller->m_evalStackEnd)
-        {
-            NANOCLR_SET_AND_LEAVE(CLR_E_STACK_OVERFLOW);
-        }
-#endif
-
-        //
-        // Everything is set up correctly, pop the operands.
-        //
-        stack->m_arguments = &caller->m_evalStackPos[-md->argumentsCount];
-
-        caller->m_evalStackPos = stack->m_arguments;
-
-#if defined(VIRTUAL_DEVICE)
-        if (stack->m_arguments < caller->m_evalStack)
-        {
-            NANOCLR_SET_AND_LEAVE(CLR_E_STACK_UNDERFLOW);
-        }
-#endif
-    }
-    else
-    {
-        stack->m_arguments = stack->m_evalStackEnd;
     }
 
     NANOCLR_CLEANUP();
