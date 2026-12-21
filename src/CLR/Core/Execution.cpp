@@ -2701,136 +2701,110 @@ HRESULT CLR_RT_ExecutionEngine::InitializeLocals(
                     CLR_PMETADATA typeSpecSignature = sig;
                     typeSpecSignature--;
 
-                    CLR_RT_TypeSpec_Index genericTSIndex = {};
-                    bool foundGenericTypeSpec = false;
+                    CLR_RT_SignatureParser varParser;
+                    varParser.Initialize_LocalVar(assembly, typeSpecSignature);
 
-                    CLR_RT_TypeSpec_Instance localRow;
+                    CLR_RT_SignatureParser::Element varElement;
+                    NANOCLR_CHECK_HRESULT(varParser.Advance(varElement));
 
-                    if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex) &&
-                        localRow.InitializeFromIndex(genericTSIndex))
+                    if (varElement.DataType != DATATYPE_GENERICINST)
                     {
-                        const CLR_RT_TypeSpec_Index *ownerContext = nullptr;
+                        NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
+                    }
 
-                        if (methodDefInstance.genericType && NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
-                            methodDefInstance.genericType->data != CLR_EmptyToken)
-                        {
-                            ownerContext = methodDefInstance.genericType;
-                        }
+                    NANOCLR_CHECK_HRESULT(varParser.Advance(varElement));
 
-                        if (ownerContext == nullptr &&
-                            (!NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec) || localRow.IsClosedGenericType()))
-                        {
-                            genericInstance = localRow;
-                            foundGenericTypeSpec = true;
-                        }
-                        else
-                        {
-                            CLR_RT_TypeSpec_Instance ownerInstance;
-                            bool reuseOwner = false;
+                    cls = varElement.Class;
+                    dt = varElement.DataType;
 
-                            if (ownerContext != nullptr &&
-                                (localRow.target->flags & CLR_RECORD_TYPESPEC::TS_OverOwnParameters) != 0 &&
-                                ownerInstance.InitializeFromIndex(*ownerContext))
+                    // only a struct value needs the closed type, every other local starts as null
+                    if (dt == DATATYPE_VALUETYPE && levels == 0)
+                    {
+                        CLR_RT_TypeSpec_Index genericTSIndex = {};
+                        bool foundGenericTypeSpec = false;
+
+                        CLR_RT_TypeSpec_Instance localRow;
+
+                        if (assembly->FindTypeSpec(typeSpecSignature, genericTSIndex) &&
+                            localRow.InitializeFromIndex(genericTSIndex))
+                        {
+                            const CLR_RT_TypeSpec_Index *ownerContext = nullptr;
+
+                            if (methodDefInstance.genericType &&
+                                NANOCLR_INDEX_IS_VALID(*methodDefInstance.genericType) &&
+                                methodDefInstance.genericType->data != CLR_EmptyToken)
                             {
-                                CLR_RT_SignatureParser ownerClassParser;
-                                CLR_RT_SignatureParser localClassParser;
-                                CLR_RT_SignatureParser::Element ownerClass;
-                                CLR_RT_SignatureParser::Element localClass;
-
-                                ownerClassParser.Initialize_TypeSpec(ownerInstance);
-                                localClassParser.Initialize_LocalVar(assembly, typeSpecSignature);
-
-                                reuseOwner = SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
-                                             SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
-                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
-                                             SUCCEEDED(localClassParser.Advance(localClass)) &&
-                                             ownerClass.Class.data == localClass.Class.data;
+                                ownerContext = methodDefInstance.genericType;
                             }
 
-                            if (reuseOwner)
+                            if (ownerContext == nullptr && (!NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec) ||
+                                                            localRow.IsClosedGenericType()))
                             {
-                                genericInstance.InitializeFromIndex(*ownerContext);
+                                genericInstance = localRow;
                                 foundGenericTypeSpec = true;
                             }
                             else
                             {
-                                HRESULT closeResult = S_OK;
+                                CLR_RT_TypeSpec_Instance ownerInstance;
+                                bool reuseOwner = false;
 
-                                CLR_RT_GenericInstance *closed = CLR_RT_TypeSystem::FindOrCreateGenericInstance(
-                                    localRow,
-                                    ownerContext,
-                                    &methodDefInstance,
-                                    &closeResult,
-                                    !NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec)
-                                        ? &methodDefInstance.arrayElementType
-                                        : nullptr);
-
-                                if (closed != nullptr)
+                                if (ownerContext != nullptr &&
+                                    (localRow.target->flags & CLR_RECORD_TYPESPEC::TS_OverOwnParameters) != 0 &&
+                                    ownerInstance.InitializeFromIndex(*ownerContext))
                                 {
-                                    genericInstance.InitializeFromIndex(closed->m_self);
+                                    CLR_RT_SignatureParser ownerClassParser;
+                                    CLR_RT_SignatureParser localClassParser;
+                                    CLR_RT_SignatureParser::Element ownerClass;
+                                    CLR_RT_SignatureParser::Element localClass;
+
+                                    ownerClassParser.Initialize_TypeSpec(ownerInstance);
+                                    localClassParser.Initialize_LocalVar(assembly, typeSpecSignature);
+
+                                    reuseOwner = SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                                 SUCCEEDED(ownerClassParser.Advance(ownerClass)) &&
+                                                 SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                                 SUCCEEDED(localClassParser.Advance(localClass)) &&
+                                                 ownerClass.Class.data == localClass.Class.data;
+                                }
+
+                                if (reuseOwner)
+                                {
+                                    genericInstance.InitializeFromIndex(*ownerContext);
                                     foundGenericTypeSpec = true;
                                 }
-                                else if (closeResult == CLR_E_OUT_OF_MEMORY)
+                                else
                                 {
-                                    NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_MEMORY);
+                                    HRESULT closeResult = S_OK;
+
+                                    CLR_RT_GenericInstance *closed = CLR_RT_TypeSystem::FindOrCreateGenericInstance(
+                                        localRow,
+                                        ownerContext,
+                                        &methodDefInstance,
+                                        &closeResult,
+                                        !NANOCLR_INDEX_IS_VALID(methodDefInstance.methodSpec)
+                                            ? &methodDefInstance.arrayElementType
+                                            : nullptr);
+
+                                    if (closed != nullptr)
+                                    {
+                                        genericInstance.InitializeFromIndex(closed->m_self);
+                                        foundGenericTypeSpec = true;
+                                    }
+                                    else if (closeResult == CLR_E_OUT_OF_MEMORY)
+                                    {
+                                        NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_MEMORY);
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (foundGenericTypeSpec)
-                    {
-                        CLR_RT_SignatureParser parser;
-                        parser.Initialize_TypeSpec(genericInstance);
-
-                        CLR_RT_SignatureParser::Element element;
-                        NANOCLR_CHECK_HRESULT(parser.Advance(element));
-
-                        // if this is another generic instance, need to advance to get the type
-                        if (dt == DATATYPE_GENERICINST)
+                        if (!foundGenericTypeSpec)
                         {
-                            NANOCLR_CHECK_HRESULT(parser.Advance(element));
-                        }
-
-                        cls = element.Class;
-                        dt = element.DataType;
-                    }
-                    else
-                    {
-                        // Open generic local (e.g. IEnumerator<!!T>): ref types only need a null
-                        // slot — value types still require a closed TypeSpec (failure path below).
-                        CLR_RT_SignatureParser ownerParser;
-                        ownerParser.Initialize_LocalVar(assembly, typeSpecSignature);
-
-                        CLR_RT_SignatureParser::Element ownerElement;
-                        NANOCLR_CHECK_HRESULT(ownerParser.Advance(ownerElement));
-
-                        if (ownerElement.DataType != DATATYPE_GENERICINST)
-                        {
-                            NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
-                        }
-
-                        NANOCLR_CHECK_HRESULT(ownerParser.Advance(ownerElement));
-
-                        cls = ownerElement.Class;
-                        dt = ownerElement.DataType;
-
-                        if (dt == DATATYPE_VALUETYPE && levels == 0)
-                        {
-                            // Value-type generic locals need a closed generic instance for allocation.
                             NANOCLR_SET_AND_LEAVE(CLR_E_WRONG_TYPE);
                         }
                     }
 
                     // done, now consume the remaining of the local var signature
-                    CLR_RT_SignatureParser varParser;
-                    varParser.Initialize_LocalVar(assembly, typeSpecSignature);
-
-                    CLR_RT_SignatureParser::Element varElement;
-                    // consume GENERICINST (first element) - this sets ParamCount to 1 for
-                    // the class/valuetype that follows, plus all nested generic arguments.
-                    varParser.Advance(varElement);
-
                     // Drain via Available() — handles nested GENERICINSTs that a fixed
                     // GenParamCount loop would mis-count. See CLAUDE.md "Signature parsing".
                     while (varParser.Available() > 0)
