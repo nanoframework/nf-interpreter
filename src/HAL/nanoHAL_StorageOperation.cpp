@@ -51,25 +51,30 @@ uint32_t HAL_StorageOperation(uint8_t operation, uint32_t dataLength, uint32_t o
     if (operation == StorageOperation_Monitor::StorageOperation_Write)
     {
         void *fileHandle = NULL;
-        char dirPath[FS_MAX_DIRECTORY_LENGTH];
         char *lastSeparator;
         int bytesWritten = 0;
         HRESULT deleteResult;
 
         // extract parent directory from relative path and create it if needed
-        snprintf(dirPath, sizeof(dirPath), "%s", relativePath);
-
-        lastSeparator = strrchr(dirPath, '\\');
+        lastSeparator = strrchr(relativePath, '\\');
         if (lastSeparator == NULL)
         {
-            lastSeparator = strrchr(dirPath, '/');
+            lastSeparator = strrchr(relativePath, '/');
         }
 
-        if (lastSeparator != NULL && lastSeparator != dirPath)
+        if (lastSeparator != NULL && lastSeparator != relativePath)
         {
-            *lastSeparator = '\0';
+            // terminate the path in place at the parent directory...
+            char separator = *lastSeparator;
+            HRESULT createResult;
 
-            if (FAILED(volume->CreateDirectory(dirPath)))
+            *lastSeparator = '\0';
+            createResult = volume->CreateDirectory(relativePath);
+
+            // ... restore the separator as the full path is still required bellow
+            *lastSeparator = separator;
+
+            if (FAILED(createResult))
             {
                 errorCode = StorageOperationErrorCode::WriteError;
                 goto done;

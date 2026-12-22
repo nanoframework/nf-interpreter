@@ -251,7 +251,7 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
     LITTLEFS_FileHandle *fileHandle = NULL;
     struct stat info;
     const char *flags;
-    char normalizedPath[FS_MAX_DIRECTORY_LENGTH];
+    char *normalizedPath = NULL;
     bool fileExists = false;
     FileSystemVolume *currentVolume;
 
@@ -267,10 +267,17 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
 
     currentVolume = FileSystemVolumeList::FindVolume(volume->volumeId);
 
-    if (NormalizePath(currentVolume->m_rootName, path, normalizedPath, sizeof(normalizedPath)) < 0)
+    normalizedPath = (char *)platform_malloc(FS_MAX_DIRECTORY_LENGTH);
+
+    if (normalizedPath == NULL)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_OUT_OF_MEMORY);
+    }
+
+    if (NormalizePath(currentVolume->m_rootName, path, normalizedPath, FS_MAX_DIRECTORY_LENGTH) < 0)
     {
         // handle error
-        return CLR_E_PATH_TOO_LONG;
+        NANOCLR_SET_AND_LEAVE(CLR_E_PATH_TOO_LONG);
     }
 
     // check for file existence
@@ -301,6 +308,8 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
         // store the handle
         handle = fileHandle;
 
+        platform_free(normalizedPath);
+
         // done here, return imediatly so handle doesn't get cleared
         hr = S_OK;
         NANOCLR_RETURN();
@@ -311,6 +320,11 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
     }
 
     NANOCLR_CLEANUP();
+
+    if (normalizedPath != NULL)
+    {
+        platform_free(normalizedPath);
+    }
 
     if (fileHandle != NULL)
     {
@@ -1083,15 +1097,24 @@ HRESULT LITTLEFS_FS_Driver::Move(const VOLUME_ID *volume, const char *oldPath, c
 HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bool recursive)
 {
     struct stat info;
-    char normalizedPath[FS_MAX_DIRECTORY_LENGTH];
+    char *normalizedPath;
     int32_t result;
+    HRESULT hr = S_OK;
 
     FileSystemVolume *currentVolume = FileSystemVolumeList::FindVolume(volume->volumeId);
 
-    if (NormalizePath(currentVolume->m_rootName, path, normalizedPath, sizeof(normalizedPath)) < 0)
+    normalizedPath = (char *)platform_malloc(FS_MAX_DIRECTORY_LENGTH);
+
+    if (normalizedPath == NULL)
+    {
+        return CLR_E_OUT_OF_MEMORY;
+    }
+
+    if (NormalizePath(currentVolume->m_rootName, path, normalizedPath, FS_MAX_DIRECTORY_LENGTH) < 0)
     {
         // handle error
-        return CLR_E_PATH_TOO_LONG;
+        hr = CLR_E_PATH_TOO_LONG;
+        goto done;
     }
 
 remove_entry:
@@ -1099,7 +1122,8 @@ remove_entry:
     // check for file existence
     if (stat(normalizedPath, &info) != FR_OK)
     {
-        return CLR_E_FILE_NOT_FOUND;
+        hr = CLR_E_FILE_NOT_FOUND;
+        goto done;
     }
 
     if (!S_ISDIR(info.st_mode))
@@ -1108,8 +1132,8 @@ remove_entry:
         result = unlink(normalizedPath);
         if (result != 0)
         {
-            return CLR_E_FILE_IO;
-            ;
+            hr = CLR_E_FILE_IO;
+            goto done;
         }
     }
     else
@@ -1123,25 +1147,31 @@ remove_entry:
             if (!recursive)
             {
                 // directory is not empty and we are not in recursive mode
-                return CLR_E_DIRECTORY_NOT_EMPTY;
+                hr = CLR_E_DIRECTORY_NOT_EMPTY;
+                goto done;
             }
 
             // recursivelly delete all files and subdirectories
             result = RemoveAllFiles(normalizedPath);
             if (result != FR_OK)
             {
-                return CLR_E_FILE_IO;
+                hr = CLR_E_FILE_IO;
+                goto done;
             }
 
             goto remove_entry;
         }
         else if (result != FR_OK)
         {
-            return CLR_E_FILE_IO;
+            hr = CLR_E_FILE_IO;
+            goto done;
         }
     }
 
-    return S_OK;
+done:
+    platform_free(normalizedPath);
+
+    return hr;
 }
 
 static int32_t RemoveAllFiles(const char *path)
