@@ -11,7 +11,7 @@ extern "C"
 {
 #endif
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -99,7 +99,7 @@ extern "C"
     void nf_mcuboot_confirm_lock(void);
     void nf_mcuboot_confirm_unlock(void);
 
-#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+#endif // CONFIG_NF_TARGET_HAS_MCUBOOT
 
 #ifdef __cplusplus
 }

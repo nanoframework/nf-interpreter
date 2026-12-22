@@ -41,7 +41,6 @@ list(APPEND TARGET_CHIBIOS_NANOCLR_INCLUDE_DIRS "${chibios_SOURCE_DIR}/os/hal/po
 list(APPEND TARGET_CHIBIOS_NANOCLR_SOURCES "${chibios_SOURCE_DIR}/os/hal/ports/RP/LLD/PIOv1/rp_pio.c")
 
 nf_setup_target_build(
-    HAS_NANOBOOTER
 
     BOOTER_LINKER_FILE
         RP2350_booter

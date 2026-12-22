@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <MCUboot_StartupPolicy.h>
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 
 #include <sysflash/sysflash.h>
 #include <bootutil/bootutil_public.h>
@@ -201,4 +201,4 @@ nf_mcuboot_error_t nf_mcuboot_deploy_ok(void)
     return result;
 }
 
-#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+#endif // CONFIG_NF_TARGET_HAS_MCUBOOT

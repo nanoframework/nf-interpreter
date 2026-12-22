@@ -8,6 +8,9 @@ include(binutils.ChibiOS)
 
 nf_setup_target_build(
 
+    BOOTER_LINKER_FILE 
+        STM32F76xx_booter
+
     CLR_LINKER_FILE 
         STM32F76xx_CLR
 
@@ -24,7 +27,7 @@ nf_setup_target_build(
 
 # generate combined nanoBooter + nanoCLR bin file for DAPLink drag & drop
 # not applicable for MCUboot targets (no nanoBooter)
-if(SRECORD_TOOL_AVAILABLE AND NOT NF_FEATURE_HAS_MCUBOOT)
+if(SRECORD_TOOL_AVAILABLE AND NOT NF_TARGET_HAS_MCUBOOT)
 
     ############################################################################################################
     ## when changing the linker file make sure to update the addresses below with the offset of the CLR image ##

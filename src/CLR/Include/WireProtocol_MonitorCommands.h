@@ -292,13 +292,13 @@ typedef struct __nfpack Flash_BlockRegionInfo
 
 #define BlockRegionAttributes_MASK  ((uint32_t)0x0000FF00)
 
-#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if CONFIG_NF_TARGET_HAS_MCUBOOT
 
 //////////////////////////////////////////
 // IFU (In-Field Update) command structures
 //
 // These commands manage MCUboot images over the Wire Protocol during nanoCLR
-// application time. They are only compiled when CONFIG_NF_FEATURE_HAS_MCUBOOT is set.
+// application time. They are only compiled when CONFIG_NF_TARGET_HAS_MCUBOOT is set.
 
 // slot indexes used by the IFU commands
 typedef enum Monitor_Image_Slot
@@ -402,7 +402,7 @@ typedef struct __nfpack Monitor_ImageErase_Reply
     uint32_t ErrorCode;     // 0 = success
 } Monitor_ImageErase_Reply;
 
-#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+#endif // CONFIG_NF_TARGET_HAS_MCUBOOT
 
 // clang-format on
 

@@ -5,7 +5,7 @@
 
 menu "MCUboot"
 
-config NF_FEATURE_HAS_MCUBOOT
+config NF_TARGET_HAS_MCUBOOT
     bool "Enable MCUboot bootloader integration"
     default n
     depends on !NF_TARGET_HAS_NANOBOOTER
@@ -22,7 +22,7 @@ config NF_FEATURE_HAS_MCUBOOT
 
 choice NF_MCUBOOT_UPGRADE_STRATEGY
     prompt "Upgrade strategy"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default NF_MCUBOOT_SWAP_USING_MOVE
     help
         Selects the MCUboot image upgrade algorithm. Exactly one strategy must
@@ -55,7 +55,7 @@ endchoice # NF_MCUBOOT_UPGRADE_STRATEGY
 
 config NF_MCUBOOT_IMAGE_NUMBER
     int "Number of managed images"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     range 1 2
     default 2
     help
@@ -65,7 +65,7 @@ config NF_MCUBOOT_IMAGE_NUMBER
 
 config NF_MCUBOOT_BOOTSTRAP
     bool "Adopt a valid secondary image when the primary slot is empty"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default y
     help
         Allow MCUboot to install the secondary slot image into an erased or
@@ -84,7 +84,7 @@ config NF_MCUBOOT_BOOTSTRAP
 
 config NF_MCUBOOT_VALIDATE_PRIMARY_SLOT
     bool "Validate the primary slot signature on every boot"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default y if NF_BUILD_RTM
     default n
     help
@@ -106,7 +106,7 @@ config NF_MCUBOOT_VALIDATE_PRIMARY_SLOT
 
 config NF_MCUBOOT_SERIAL_RECOVERY
     bool "Enable serial recovery mode"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default n
     help
         Enable MCUboot serial recovery (SMP/mcumgr over ChibiOS stream). When
@@ -156,7 +156,7 @@ config NF_MCUBOOT_SERIAL_MAX_RECEIVE_SIZE
 
 choice NF_MCUBOOT_LOG_LEVEL
     prompt "Log level"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default NF_MCUBOOT_LOG_LEVEL_OFF
     help
         Verbosity of MCUboot bootloader log output. Each level includes all
@@ -198,7 +198,7 @@ endchoice # NF_MCUBOOT_LOG_LEVEL
 
 config NF_MCUBOOT_HEADER_SIZE
     hex "MCUboot image header size (bytes)"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default 0x200
     help
         Size in bytes reserved for the MCUboot image header at the start of
@@ -210,7 +210,7 @@ config NF_MCUBOOT_HEADER_SIZE
 
 config NF_FEATURE_MCUBOOT_HAS_SDCARD
     bool "Import update images from an SD card in MCUboot"
-    depends on NF_FEATURE_HAS_MCUBOOT && NF_FEATURE_HAS_SDCARD
+    depends on NF_TARGET_HAS_MCUBOOT && NF_FEATURE_HAS_SDCARD
     default n
     help
         Include the ChibiOS SDC driver and FatFs library in the MCUboot
@@ -227,7 +227,7 @@ config NF_FEATURE_MCUBOOT_HAS_SDCARD
 
 config NF_FEATURE_MCUBOOT_HAS_USB_MSD
     bool "Import update images from a USB mass storage device in MCUboot"
-    depends on NF_FEATURE_HAS_MCUBOOT && NF_FEATURE_HAS_USB_MSD
+    depends on NF_TARGET_HAS_MCUBOOT && NF_FEATURE_HAS_USB_MSD
     default n
     help
         Include the ChibiOS-Contrib USB host stack (MSD class driver) and
@@ -241,7 +241,7 @@ config NF_FEATURE_MCUBOOT_HAS_USB_MSD
 
 config NF_FEATURE_MCUBOOT_HEARTBEAT
     bool "Blink the user LED while MCUboot runs"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default y
     help
         Start a low-priority thread that blinks the board's user LED for as long as
@@ -259,7 +259,7 @@ config NF_FEATURE_MCUBOOT_HEARTBEAT
 
 config NF_MCUBOOT_LOGICAL_SECTOR_SIZE
     hex "MCUboot size of a logical sector"
-    depends on NF_FEATURE_HAS_MCUBOOT
+    depends on NF_TARGET_HAS_MCUBOOT
     default 0x0
     help
         Set to 0x0 to use hardware sectors. Any other value here should be aligned to hardware

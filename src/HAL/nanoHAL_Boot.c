@@ -66,7 +66,7 @@ inline bool IsToRemainInBooter()
 inline bool RequestToLaunchNanoBooter(int32_t errorCode)
 {
 #if NF_HAS_BOOT_CLIPBOARD
-    if (Target_HasNanoBooter() || CONFIG_NF_FEATURE_HAS_MCUBOOT)
+    if (Target_HasNanoBooter() || CONFIG_NF_TARGET_HAS_MCUBOOT)
     {
         g_BootClipboard.BootRequest = BootRequest_NanoBooter;
         g_BootClipboard.ErrorCode = errorCode;

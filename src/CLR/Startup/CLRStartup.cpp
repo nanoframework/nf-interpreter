@@ -7,7 +7,7 @@
 #include "CLRStartup.h"
 #include <nanoCLR_Hardware.h>
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 #include <mcuboot_config/mcuboot_config.h>
 #include <MCUboot_StartupPolicy.h>
 #include <bootutil/image.h>
@@ -428,7 +428,7 @@ struct Settings
         uint32_t endIndex;
         endIndex = stream.Length;
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
         // MCUboot partitions have an image_header occupying the first MCUBOOT_HEADER_SIZE bytes.
         // Bound the crawl to the payload and skip the header to reach the first record.
         {
@@ -503,7 +503,7 @@ struct Settings
 
 static Settings s_ClrSettings;
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 
 // Timeout (seconds) from [DeploymentConfirmationTimeout] on the entry point, 0 when absent.
 // See MCUboot/docs/confirmation-timeout.md.
@@ -570,7 +570,7 @@ void ClrStartup(CLR_SETTINGS params)
     ASSERT(sizeof(CLR_RT_HeapBlock_Raw) == sizeof(struct CLR_RT_HeapBlock));
     bool softReboot;
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
     // Guard flag: confirm CLR image only once per power cycle,
     // even if ClrStartup loops for a soft reboot.
     static bool s_mcubootStartupConfirmed = false;
@@ -602,7 +602,7 @@ void ClrStartup(CLR_SETTINGS params)
 
         if (SUCCEEDED(hr = s_ClrSettings.Initialize(params)))
         {
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
             if (!s_mcubootStartupConfirmed)
             {
                 // CLR core came up (EE created, hardware started, debugger discovery done).
@@ -627,7 +627,7 @@ void ClrStartup(CLR_SETTINGS params)
 #endif
             if (SUCCEEDED(hr = s_ClrSettings.Load()))
             {
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
                 // armed before Execute() so static constructors and the wait for a debugger are covered
                 if (nf_mcuboot_deploy_needs_confirmation())
                 {
@@ -659,7 +659,7 @@ void ClrStartup(CLR_SETTINGS params)
                 CLR_Debug::Printf("Done.\r\n");
 #endif
             }
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
             else if (nf_mcuboot_deploy_needs_confirmation())
             {
                 RevertUnconfirmedDeployment(hr);

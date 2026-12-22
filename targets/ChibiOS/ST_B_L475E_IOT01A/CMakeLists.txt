@@ -17,7 +17,6 @@ if(TARGET_HAS_WIFI)
 endif()
 
 nf_setup_target_build(
-    HAS_NANOBOOTER
 
     BOOTER_LINKER_FILE
         STM32L475xG_booter

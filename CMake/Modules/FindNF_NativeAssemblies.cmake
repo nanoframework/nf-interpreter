@@ -400,11 +400,11 @@ if(API_nanoFramework.Runtime.Events)
 endif()
 
 # nanoFramework.Runtime.InFieldUpdate
-if(API_nanoFramework.Runtime.InFieldUpdate AND NF_FEATURE_HAS_MCUBOOT)
+if(API_nanoFramework.Runtime.InFieldUpdate AND NF_TARGET_HAS_MCUBOOT)
     ##### API name here (doted name)
     PerformSettingsForApiEntry("nanoFramework.Runtime.InFieldUpdate")
-elseif(NF_FEATURE_HAS_MCUBOOT AND NOT API_nanoFramework.Runtime.InFieldUpdate)
-    message(WARNING "NF_FEATURE_HAS_MCUBOOT is enabled for this target but API_nanoFramework.Runtime.InFieldUpdate is not. Managed code will have no way to query or control In-Field Update state on this target. Enable API_nanoFramework.Runtime.InFieldUpdate to include it.")
+elseif(NF_TARGET_HAS_MCUBOOT AND NOT API_nanoFramework.Runtime.InFieldUpdate)
+    message(WARNING "NF_TARGET_HAS_MCUBOOT is enabled for this target but API_nanoFramework.Runtime.InFieldUpdate is not. Managed code will have no way to query or control In-Field Update state on this target. Enable API_nanoFramework.Runtime.InFieldUpdate to include it.")
 endif()
 
 # System.IO.FileSystem
@@ -541,7 +541,7 @@ set(NF_BOOTLOADER_MIN_VERSION "" CACHE STRING "Oldest bootloader (nanoBooter or 
 
 set(_manifestBootloader "{}")
 
-if(NF_FEATURE_HAS_MCUBOOT)
+if(NF_TARGET_HAS_MCUBOOT)
     set(_manifestBootloaderKind "nanoMCUboot")
     set(_manifestBootloaderVersion "${NANOMCUBOOT_VERSION_MAJOR}.${NANOMCUBOOT_VERSION_MINOR}.${NANOMCUBOOT_VERSION_BUILD}.${NANOMCUBOOT_VERSION_REVISION}")
 elseif(NF_TARGET_HAS_NANOBOOTER)

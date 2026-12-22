@@ -16,7 +16,7 @@
 #endif
 
 // boot clipboard is available when nanoBooter is the bootloader or on ChibiOS targets with MCUboot
-#if CONFIG_NF_TARGET_HAS_NANOBOOTER || (CONFIG_NF_FEATURE_HAS_MCUBOOT && CONFIG_RTOS_CHIBIOS)
+#if CONFIG_NF_TARGET_HAS_NANOBOOTER || (CONFIG_NF_TARGET_HAS_MCUBOOT && CONFIG_RTOS_CHIBIOS)
 #define NF_HAS_BOOT_CLIPBOARD 1
 #else
 #define NF_HAS_BOOT_CLIPBOARD 0
