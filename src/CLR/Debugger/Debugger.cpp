@@ -15,7 +15,7 @@
 #include <target_common.h>
 #include <nanoHAL_StorageOperation.h>
 
-#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if CONFIG_NF_TARGET_HAS_MCUBOOT
 #include <mcuboot_config/mcuboot_config.h>
 #include <MCUboot_StartupPolicy.h>
 #endif
@@ -563,7 +563,7 @@ bool CLR_DBG_Debugger::Monitor_Ping(WP_Message *msg)
 #endif
 
         // capability flags
-#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if CONFIG_NF_TARGET_HAS_MCUBOOT
         // MCUboot target: MCUboot is the bootloader
         cmdReply.Flags |= Monitor_Ping_c_HasMCUboot;
 
@@ -1578,7 +1578,7 @@ bool CLR_DBG_Debugger::Debugging_Execution_ChangeConditions(WP_Message *msg)
         // update conditions
         g_CLR_RT_ExecutionEngine.m_iDebugger_Conditions = newConditions;
 
-#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if CONFIG_NF_TARGET_HAS_MCUBOOT
         // a debug session would be cut short by the deployment confirmation watchdog
         if (newConditions & CLR_RT_ExecutionEngine::c_fDebugger_SourceLevelDebugging)
         {
@@ -4695,7 +4695,7 @@ bool CLR_DBG_Debugger::Debugging_Info_SetJMC(WP_Message *msg)
 
 #endif // NANOCLR_ENABLE_SOURCELEVELDEBUGGING
 
-#if (CONFIG_NF_FEATURE_HAS_MCUBOOT)
+#if (CONFIG_NF_TARGET_HAS_MCUBOOT)
 
 //
 // IFU (In-Field Update) Wire Protocol command handlers.
@@ -4705,7 +4705,7 @@ bool CLR_DBG_Debugger::Debugging_Info_SetJMC(WP_Message *msg)
 //
 // The MCUboot porting layer (flash_map_backend) and the bootutil public API are
 // reached directly here. The required include paths are added to the nanoCLR
-// target by the board CMake when NF_FEATURE_HAS_MCUBOOT is enabled.
+// target by the board CMake when NF_TARGET_HAS_MCUBOOT is enabled.
 //
 
 #include <stddef.h>
@@ -5062,4 +5062,4 @@ bool CLR_DBG_Debugger::Monitor_ImageErase(WP_Message *msg)
     return true;
 }
 
-#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+#endif // CONFIG_NF_TARGET_HAS_MCUBOOT

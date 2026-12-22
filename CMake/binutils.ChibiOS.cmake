@@ -356,7 +356,7 @@ macro(nf_add_platform_sources target)
 
         target_compile_definitions(${target}.elf PUBLIC -DCORTEX_ENABLE_WFI_IDLE=TRUE)
         
-        if(NF_FEATURE_HAS_MCUBOOT)
+        if(NF_TARGET_HAS_MCUBOOT)
             target_link_libraries(${target}.elf
                 nf_mcuboot_port
             )
@@ -383,7 +383,6 @@ macro(nf_add_platform_sources target)
 endmacro()
 
 # macro to setup the build for a target
-# mandatory HAS_NANOBOOTER specifing if the target implements nanoBooter
 # BOOTER_LINKER_FILE with the path to the linker file for nanoBooter (if the target has it)
 # mandatory CLR_LINKER_FILE with the path to the linker file for nanoCLR
 # optional BOOTER_EXTRA_SOURCE_FILES with paths to extra files to be added to the nanoBooter build target

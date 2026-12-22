@@ -13,7 +13,7 @@ extern "C"
 {
 #endif
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 
 #include <bootutil/bootutil_public.h>
 
@@ -124,7 +124,7 @@ extern "C"
      */
     nf_mcuboot_error_t nf_mcuboot_startup_ok(void);
 
-#endif // CONFIG_NF_FEATURE_HAS_MCUBOOT
+#endif // CONFIG_NF_TARGET_HAS_MCUBOOT
 
 #ifdef __cplusplus
 }

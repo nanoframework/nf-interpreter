@@ -29,7 +29,7 @@
 #include <sys_io_ser_native_target.h>
 #endif
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 #include <MCUboot_UpdateSession.h>
 #endif
 
@@ -87,7 +87,7 @@ extern "C"
 
 }
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
 
 void Ifu_SessionLock(void)
 {
@@ -138,7 +138,7 @@ void nanoHAL_Initialize()
 
     Events_Initialize();
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
     Ifu_SessionResetAll();
 #endif
 
@@ -247,7 +247,7 @@ void nanoHAL_Uninitialize(bool isPoweringDown)
         }
     }
 
-#if defined(CONFIG_NF_FEATURE_HAS_MCUBOOT) && CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if defined(CONFIG_NF_TARGET_HAS_MCUBOOT) && CONFIG_NF_TARGET_HAS_MCUBOOT
     Ifu_SessionResetAll();
 #endif
 

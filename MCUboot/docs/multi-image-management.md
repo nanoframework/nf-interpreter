@@ -314,4 +314,4 @@ staging it in `deploy_1`.
 
 For Image 0 (nanoCLR), the `mcusign sign` post-build step is already integrated into
 the CMake build system (`CMake/binutils.common.cmake`), gated by
-`NF_FEATURE_HAS_MCUBOOT`. See `MCUboot/keys/README.md` for signing commands.
+`NF_TARGET_HAS_MCUBOOT`. See `MCUboot/keys/README.md` for signing commands.

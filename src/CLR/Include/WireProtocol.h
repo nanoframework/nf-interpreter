@@ -92,7 +92,7 @@ typedef enum CLR_DBG_Commands_Monitor
     CLR_DBG_Commands_c_Monitor_Authenticate             = 0x00000014, // The payload is the token: uint32 length followed by UTF-8 bytes (max 64). The reply is a uint32 result (0 is OK).
     CLR_DBG_Commands_c_Monitor_TargetInfo               = 0x00000020,
 
-    // IFU (In-Field Update) commands - only handled when CONFIG_NF_FEATURE_HAS_MCUBOOT is set.
+    // IFU (In-Field Update) commands - only handled when CONFIG_NF_TARGET_HAS_MCUBOOT is set.
     CLR_DBG_Commands_c_Monitor_ImageInfo           = 0x00000021, // query MCUboot image/slot state
     CLR_DBG_Commands_c_Monitor_ImageWrite          = 0x00000022, // chunked write to a target slot
     CLR_DBG_Commands_c_Monitor_ImageConfirm        = 0x00000023, // confirm the running image
@@ -189,7 +189,7 @@ typedef enum Monitor_Ping_Source_Flags
 }Monitor_Ping_Source_Flags;
 
 // Default capability flags reported in Monitor_Ping reply for MCUboot targets.
-#if CONFIG_NF_FEATURE_HAS_MCUBOOT
+#if CONFIG_NF_TARGET_HAS_MCUBOOT
 #define NF_DEFAULT_CAPABILITY_FLAGS (Monitor_Ping_c_HasMCUboot)
 #else
 #define NF_DEFAULT_CAPABILITY_FLAGS (Monitor_Ping_c_HasNanoBooter)

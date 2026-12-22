@@ -150,7 +150,7 @@ message(STATUS "")
 message(STATUS "Building nanoFramework version ${PROJECT_VERSION} using build type '${CMAKE_BUILD_TYPE}'.")
 message(STATUS "nanoBooter version ${NANOBOOTER_VERSION_MAJOR}.${NANOBOOTER_VERSION_MINOR}.${NANOBOOTER_VERSION_BUILD}.${NANOBOOTER_VERSION_REVISION}")
 message(STATUS "nanoCLR version ${NANOCLR_VERSION_MAJOR}.${NANOCLR_VERSION_MINOR}.${NANOCLR_VERSION_BUILD}.${NANOCLR_VERSION_REVISION}")
-if(NF_FEATURE_HAS_MCUBOOT)
+if(NF_TARGET_HAS_MCUBOOT)
     message(STATUS "nanoMCUboot version ${NANOMCUBOOT_VERSION_MAJOR}.${NANOMCUBOOT_VERSION_MINOR}.${NANOMCUBOOT_VERSION_BUILD}.${NANOMCUBOOT_VERSION_REVISION}")
 endif()
 message(STATUS "Source directory is '${CMAKE_SOURCE_DIR}'.")
@@ -856,7 +856,7 @@ else()
     # Define base path for the class libraries
     nf_set_base_path_for_libraries_modules(${CMAKE_SOURCE_DIR}/targets/${RTOS}/_nanoCLR)
     
-    if(NF_FEATURE_HAS_MCUBOOT)
+    if(NF_TARGET_HAS_MCUBOOT)
         find_package(MCUboot REQUIRED)
     endif()
 
@@ -867,7 +867,7 @@ else()
     add_subdirectory(${TARGET_BASE_LOCATION})
 
     # Build the standalone MCUboot bootloader binary when enabled.
-    if(NF_FEATURE_HAS_MCUBOOT)
+    if(NF_TARGET_HAS_MCUBOOT)
         add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/MCUboot)
     endif()
 

@@ -284,7 +284,7 @@ function(nf_generate_dfu_package file1 address1 file2 address2 outputfilename)
 
     # need to add a dependency of NANOCLR to NANOBOOTER because DFU util needs bin outputs of both targets
     # unless the target has MCUboot enabled
-    if(NOT NF_FEATURE_HAS_MCUBOOT)
+    if(NOT NF_TARGET_HAS_MCUBOOT)
         add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
     endif()
 
@@ -330,7 +330,7 @@ function(nf_generate_hex_package file1 file2 outputfilename)
 
     # need to add a dependency of NANOCLR to NANOBOOTER because SRECORD util needs hex outputs of both targets
     # MCUboot targets have no nanoBooter, so skip this dependency
-    if(NOT NF_FEATURE_HAS_MCUBOOT)
+    if(NOT NF_TARGET_HAS_MCUBOOT)
         add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
     endif()
 
@@ -359,7 +359,7 @@ function(nf_generate_bin_package file1 file2 offset outputfilename)
 
     # need to add a dependency of NANOCLR to NANOBOOTER because SRECORD util needs hex outputs of both targets
     # MCUboot targets have no nanoBooter, so skip this dependency
-    if(NOT NF_FEATURE_HAS_MCUBOOT)
+    if(NOT NF_TARGET_HAS_MCUBOOT)
         add_dependencies(${NANOCLR_PROJECT_NAME}.elf ${NANOBOOTER_PROJECT_NAME}.elf)
     endif()
 
@@ -453,11 +453,11 @@ endfunction()
 function(nf_sign_nanoclr_image)
 
     if(NOT DEFINED NF_MCUBOOT_SLOT_SIZE OR "${NF_MCUBOOT_SLOT_SIZE}" STREQUAL "")
-        message(FATAL_ERROR "NF_MCUBOOT_SLOT_SIZE must be set when NF_FEATURE_HAS_MCUBOOT is enabled")
+        message(FATAL_ERROR "NF_MCUBOOT_SLOT_SIZE must be set when NF_TARGET_HAS_MCUBOOT is enabled")
     endif()
 
     if(NOT DEFINED NF_MCUBOOT_SIGNING_KEY OR "${NF_MCUBOOT_SIGNING_KEY}" STREQUAL "")
-        message(FATAL_ERROR "NF_MCUBOOT_SIGNING_KEY must be set when NF_FEATURE_HAS_MCUBOOT is enabled")
+        message(FATAL_ERROR "NF_MCUBOOT_SIGNING_KEY must be set when NF_TARGET_HAS_MCUBOOT is enabled")
     endif()
 
     find_program(DOTNET_EXECUTABLE dotnet)
@@ -605,7 +605,6 @@ macro(nf_include_libraries_in_build target)
 endmacro()
 
 # macro to setup the build for a target
-# optional HAS_NANOBOOTER specifing if the target implements nanoBooter
 # BOOTER_LINKER_FILE with the path to the linker file for nanoBooter (if the target has it)
 # mandatory CLR_LINKER_FILE with the path to the linker file for nanoCLR
 # optional BOOTER_EXTRA_SOURCE_FILES with paths to extra files to be added to the nanoBooter build target
@@ -622,29 +621,28 @@ macro(nf_setup_target_build_common)
 
     # parse arguments
     cmake_parse_arguments(
-        NFSTBC 
-        "HAS_NANOBOOTER" 
+        NFSTBC
+        ""
         "BOOTER_LINKER_FILE;CLR_LINKER_FILE;BOOTER_EXTRA_LINKMAP_PROPERTIES;CLR_EXTRA_LINKMAP_PROPERTIES" 
         "BOOTER_EXTRA_COMPILE_DEFINITIONS;CLR_EXTRA_COMPILE_DEFINITIONS;BOOTER_EXTRA_COMPILE_OPTIONS;CLR_EXTRA_COMPILE_OPTIONS;BOOTER_EXTRA_LINK_FLAGS;CLR_EXTRA_LINK_FLAGS;BOOTER_EXTRA_SOURCE_FILES;CLR_EXTRA_SOURCE_FILES;BOOTER_EXTRA_LIBRARIES;CLR_EXTRA_LIBRARIES" 
         ${ARGN})
 
-    if(NOT NFSTBC_HAS_NANOBOOTER 
-        AND (BOOTER_EXTRA_SOURCE_FILES OR BOOTER_EXTRA_COMPILE_DEFINITIONS OR BOOTER_EXTRA_LINKMAP_PROPERTIES))
-        message(FATAL_ERROR "Add files/options for booter without setting HAS_NANOBOOTER argument when calling nf_setup_target_build()")
-    endif()
-
     # MCUboot and nanoBooter are mutually exclusive bootloaders.
     # If both are enabled, the configuration is invalid — stop the build with a clear message.
-    if(NF_FEATURE_HAS_MCUBOOT AND NFSTBC_HAS_NANOBOOTER)
+    if(NF_TARGET_HAS_MCUBOOT AND NF_TARGET_HAS_NANOBOOTER)
         message(FATAL_ERROR
-            "\nConfiguration error: MCUboot (CONFIG_NF_FEATURE_HAS_MCUBOOT) and nanoBooter (HAS_NANOBOOTER) "
+            "\nConfiguration error: MCUboot (CONFIG_NF_TARGET_HAS_MCUBOOT) and nanoBooter (CONFIG_NF_TARGET_HAS_NANOBOOTER) "
             "cannot both be active for the same target. They are mutually exclusive bootloaders.\n"
-            "Fix: either disable CONFIG_NF_FEATURE_HAS_MCUBOOT in the target's defconfig, "
-            "or remove HAS_NANOBOOTER from the nf_setup_target_build() call in the target's CMakeLists.txt.\n")
+            "Fix: disable one of them in the target's defconfig.\n")
     endif()
 
-    if(NFSTBC_HAS_NANOBOOTER AND (NOT NFSTBC_BOOTER_LINKER_FILE OR "${NFSTBC_BOOTER_LINKER_FILE}" STREQUAL ""))
-        message(FATAL_ERROR "Need to provide BOOTER_LINKER_FILE argument when target has HAS_NANOBOOTER defined")
+    if(NOT NF_TARGET_HAS_NANOBOOTER 
+        AND (BOOTER_EXTRA_SOURCE_FILES OR BOOTER_EXTRA_COMPILE_DEFINITIONS OR BOOTER_EXTRA_LINKMAP_PROPERTIES))
+        message(FATAL_ERROR "Add files/options for booter without NF_TARGET_HAS_NANOBOOTER config option")
+    endif()
+
+    if(NF_TARGET_HAS_NANOBOOTER AND (NOT NFSTBC_BOOTER_LINKER_FILE OR "${NFSTBC_BOOTER_LINKER_FILE}" STREQUAL ""))
+        message(FATAL_ERROR "Need to provide BOOTER_LINKER_FILE argument when target has NF_TARGET_HAS_NANOBOOTER defined")
     endif()
     
     if(NOT NFSTBC_CLR_LINKER_FILE OR "${NFSTBC_CLR_LINKER_FILE}" STREQUAL "")
@@ -666,7 +664,7 @@ macro(nf_setup_target_build_common)
 
     add_subdirectory("common")
 
-    if(NFSTBC_HAS_NANOBOOTER)
+    if(NF_TARGET_HAS_NANOBOOTER)
         add_subdirectory("nanoBooter")
     endif()
 
@@ -674,7 +672,7 @@ macro(nf_setup_target_build_common)
 
     #######################
     # nanoBooter executable
-    if(NFSTBC_HAS_NANOBOOTER)
+    if(NF_TARGET_HAS_NANOBOOTER)
 
         add_executable(
             # executables for project, project sources
@@ -841,14 +839,14 @@ macro(nf_setup_target_build_common)
         EXTRA_LINKMAP_PROPERTIES ${NFSTBC_CLR_EXTRA_LINKMAP_PROPERTIES})
 
     # generate output files
-    if(NFSTBC_HAS_NANOBOOTER)
+    if(NF_TARGET_HAS_NANOBOOTER)
         nf_generate_build_output_files(${NANOBOOTER_PROJECT_NAME}.elf)
     endif()
 
     nf_generate_build_output_files(${NANOCLR_PROJECT_NAME}.elf)
 
     # MCUboot validates nanoCLR, so it has to be signed (there's no nanoBooter with MCUboot, see check above)
-    if(NF_FEATURE_HAS_MCUBOOT)
+    if(NF_TARGET_HAS_MCUBOOT)
         nf_sign_nanoclr_image()
     endif()
 

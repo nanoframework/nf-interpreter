@@ -495,7 +495,7 @@ endmacro()
 # macro that sets up the calls to the partition tool to generate MCUboot partition table binaries.
 # The MCUboot partition layout is stored in the CSV files.
 # Output .bin files use a "mcuboot_" prefix to distinguish them from builds without IFU support.
-# Only call this macro when NF_FEATURE_HAS_MCUBOOT is ON.
+# Only call this macro when NF_TARGET_HAS_MCUBOOT is ON.
 macro(nf_setup_mcuboot_partition_tables_generator)
 
     # create partition tables for other memory sizes
