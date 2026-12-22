@@ -3964,25 +3964,16 @@ bool CLR_RT_ExceptionHandler::ConvertFromEH(
     switch (eh.mode)
     {
         case CLR_RECORD_EH::EH_Finally:
-            m_typeFilter.Clear();
+        case CLR_RECORD_EH::EH_CatchAll:
             break;
 
         case CLR_RECORD_EH::EH_Filter:
             m_userFilterStart = ipStart + eh.filterStart;
             break;
 
-        case CLR_RECORD_EH::EH_CatchAll:
-            m_typeFilter = g_CLR_RT_WellKnownTypes.Object;
-            break;
-
         case CLR_RECORD_EH::EH_Catch:
-        {
-            CLR_RT_TypeDef_Instance cls{};
-            if (cls.ResolveToken(eh.GetToken(), owner.assembly) == false)
-                return false;
-            m_typeFilter = cls;
-        }
-        break;
+            m_typeToken = eh.GetToken();
+            break;
 
         default:
             return false;
@@ -13029,6 +13020,30 @@ bool CLR_RT_GenericAssignability::SameClassAssignable(CLR_RT_GenericRef s, CLR_R
     return true;
 }
 
+static bool CollectGenericBaseNodes(
+    const CLR_RT_TypeDef_Instance &child,
+    const CLR_RT_TypeSpec_Index *context,
+    CLR_RT_GenericInstanceNode *nodes,
+    int &nodeCount)
+{
+    CLR_RT_TypeSpec_Index baseSpec;
+    CLR_RT_TypeSpec_Instance baseInstance{};
+    bool closed;
+    bool substituted;
+
+    return child.GetExtendsTypeSpec(baseSpec) && baseInstance.InitializeFromIndex(baseSpec) &&
+           SUCCEEDED(CollectGenericInstanceNodes(
+               baseInstance,
+               (context != nullptr && NANOCLR_INDEX_IS_VALID(*context)) ? context : nullptr,
+               nullptr,
+               nullptr,
+               nodes,
+               nodeCount,
+               closed,
+               substituted)) &&
+           closed;
+}
+
 // The interfaces and the generic bases of a class, closed level by level, against the target. Pass on the first one
 // that is compatible, Fail when some had the target's class and none was, Unknown when none could be read or closed.
 CLR_RT_GenericAssign CLR_RT_GenericAssignability::AncestorSearch(
@@ -13049,9 +13064,17 @@ CLR_RT_GenericAssign CLR_RT_GenericAssignability::AncestorSearch(
     }
 
     const bool wantInterface = targetDef.target->IsInterface();
+    CLR_UINT32 maxLevels = 0;
 
-    for (int level = 0; level < c_MaxInheritanceDepth; level++)
+    NANOCLR_FOREACH_ASSEMBLY(g_CLR_RT_TypeSystem)
     {
+        maxLevels += pASSM->tablesSize[TBL_TypeDef];
+    }
+    NANOCLR_FOREACH_ASSEMBLY_END()
+
+    for (CLR_UINT32 level = 0; level < maxLevels; level++)
+    {
+        const bool first = level == 0;
         const CLR_RT_TypeSpec_Index *self = context != nullptr ? &context->m_self : nullptr;
 
         if (wantInterface)
@@ -13093,7 +13116,7 @@ CLR_RT_GenericAssign CLR_RT_GenericAssignability::AncestorSearch(
                 if (CLR_RT_TypeSystem::CollectGenericTarget(at, self, nullptr, entryTarget) != S_OK ||
                     entryTarget.m_count == 0)
                 {
-                    open = open || level == 0;
+                    open = open || first;
                     continue;
                 }
 
@@ -13109,28 +13132,32 @@ CLR_RT_GenericAssign CLR_RT_GenericAssignability::AncestorSearch(
         }
 
         const bool hasTypeSpecBase = inst.target->HasValidExtendsType() && inst.target->ExtendsIsTypeSpec();
-        CLR_RT_GenericInstance *closedBase = CLR_RT_TypeSystem::FindOrCreateGenericBase(inst, self);
+        CLR_RT_TypeDef_Instance parent = inst;
 
-        if (!inst.SwitchToParent())
+        if (!parent.SwitchToParent())
         {
             break;
         }
 
-        if (!wantInterface && inst.data == targetClass.data)
+        if (!wantInterface && parent.data == targetClass.data)
         {
-            if (closedBase == nullptr)
+            CLR_RT_GenericInstanceNode baseNodes[CLR_RT_GenericInstance::c_MaxNodes];
+            int baseCount;
+
+            if (!CollectGenericBaseNodes(inst, self, baseNodes, baseCount))
             {
                 open = open || hasTypeSpecBase;
 
                 return GenericAssign_Unknown;
             }
 
-            CLR_RT_GenericRef candidate = {closedBase->m_nodes, closedBase->m_nodes + closedBase->m_nodeCount, 0};
+            CLR_RT_GenericRef candidate = {baseNodes, baseNodes + baseCount, 0};
 
             return SameClassAssignable(candidate, t, depth) ? GenericAssign_Pass : GenericAssign_Fail;
         }
 
-        context = closedBase;
+        context = CLR_RT_TypeSystem::FindOrCreateGenericBase(inst, self);
+        inst = parent;
     }
 
     return found ? GenericAssign_Fail : GenericAssign_Unknown;

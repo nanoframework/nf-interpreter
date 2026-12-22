@@ -4316,6 +4316,65 @@ HRESULT CLR_RT_ExecutionEngine::UnboxNullable(CLR_RT_HeapBlock &ref, const CLR_R
     NANOCLR_NOCLEANUP();
 }
 
+// Whether 'ref' is of the type of the token. 'match' tells if the generic arguments could be compared and are the same.
+HRESULT CLR_RT_ExecutionEngine::MatchTypeToken(
+    CLR_RT_HeapBlock &ref,
+    CLR_UINT32 tk,
+    CLR_RT_Assembly *assm,
+    const CLR_RT_MethodDef_Instance *caller,
+    bool &isInstance,
+    CLR_RT_GenericMatch &match)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    CLR_RT_SignatureParser parser{};
+    CLR_RT_GenericTarget target;
+    HRESULT collected;
+    bool different = false;
+
+    match = GenericMatch_Same;
+    isInstance = IsInstanceOf(ref, assm, tk, caller);
+
+    if (!isInstance || CLR_TypeFromTk(tk) != TBL_TypeSpec)
+    {
+        NANOCLR_SET_AND_LEAVE(S_OK);
+    }
+
+    parser.Initialize_TypeSpec(assm, assm->GetTypeSpec(CLR_DataFromTk(tk)));
+
+    collected = CLR_RT_TypeSystem::CollectGenericTarget(
+        parser,
+        caller != nullptr ? caller->genericType : nullptr,
+        caller,
+        target);
+
+    if (collected == CLR_E_NOT_SUPPORTED)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+    }
+
+    if (collected != S_OK)
+    {
+        match = GenericMatch_Unresolved;
+    }
+    else if (target.m_count > 0)
+    {
+        match = CLR_RT_TypeSystem::MatchGenericArguments(ref, target);
+    }
+    else
+    {
+        NANOCLR_CHECK_HRESULT(ArrayElementDiffers(ref, tk, assm, caller, different));
+
+        if (different)
+        {
+            match = GenericMatch_Different;
+        }
+    }
+
+    NANOCLR_NOCLEANUP();
+}
+
 HRESULT CLR_RT_ExecutionEngine::CastToType(
     CLR_RT_HeapBlock &ref,
     CLR_UINT32 tk,
@@ -4326,53 +4385,26 @@ HRESULT CLR_RT_ExecutionEngine::CastToType(
     NATIVE_PROFILE_CLR_CORE();
     NANOCLR_HEADER();
 
+    bool isInstance = false;
+    CLR_RT_GenericMatch match = GenericMatch_Same;
+
     if (ref.DataType() == DATATYPE_OBJECT && ref.Dereference() == nullptr)
     {
-        ;
+        NANOCLR_SET_AND_LEAVE(S_OK);
     }
-    else if (g_CLR_RT_ExecutionEngine.IsInstanceOf(ref, assm, tk, caller) == true)
+
+    NANOCLR_CHECK_HRESULT(MatchTypeToken(ref, tk, assm, caller, isInstance, match));
+
+    if (isInstance)
     {
-        if (CLR_TypeFromTk(tk) == TBL_TypeSpec)
+        if (match == GenericMatch_Different)
         {
-            CLR_RT_SignatureParser parser{};
-            CLR_RT_GenericTarget target;
-            bool hasContext = caller != nullptr && caller->genericType != nullptr;
-
-            parser.Initialize_TypeSpec(assm, assm->GetTypeSpec(CLR_DataFromTk(tk)));
-
-            bool different = false;
-            HRESULT collected = CLR_RT_TypeSystem::CollectGenericTarget(
-                parser,
-                hasContext ? caller->genericType : nullptr,
-                caller,
-                target);
-
-            if (collected == CLR_E_NOT_SUPPORTED)
+            if (isInstInstruction == false)
             {
-                NANOCLR_SET_AND_LEAVE(CLR_E_NOT_SUPPORTED);
+                NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_CAST);
             }
 
-            if (collected == S_OK)
-            {
-                if (target.m_count > 0)
-                {
-                    different = CLR_RT_TypeSystem::MatchGenericArguments(ref, target) == GenericMatch_Different;
-                }
-                else
-                {
-                    NANOCLR_CHECK_HRESULT(ArrayElementDiffers(ref, tk, assm, caller, different));
-                }
-            }
-
-            if (different)
-            {
-                if (isInstInstruction == false)
-                {
-                    NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_CAST);
-                }
-
-                ref.SetObjectReference(nullptr);
-            }
+            ref.SetObjectReference(nullptr);
         }
     }
     else
