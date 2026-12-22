@@ -13064,9 +13064,17 @@ CLR_RT_GenericAssign CLR_RT_GenericAssignability::AncestorSearch(
     }
 
     const bool wantInterface = targetDef.target->IsInterface();
+    CLR_UINT32 maxLevels = 0;
 
-    for (bool first = true;; first = false)
+    NANOCLR_FOREACH_ASSEMBLY(g_CLR_RT_TypeSystem)
     {
+        maxLevels += pASSM->tablesSize[TBL_TypeDef];
+    }
+    NANOCLR_FOREACH_ASSEMBLY_END()
+
+    for (CLR_UINT32 level = 0; level < maxLevels; level++)
+    {
+        const bool first = level == 0;
         const CLR_RT_TypeSpec_Index *self = context != nullptr ? &context->m_self : nullptr;
 
         if (wantInterface)
