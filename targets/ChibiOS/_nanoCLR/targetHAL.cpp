@@ -14,6 +14,9 @@
 #include <nanoHAL_ConfigurationManager.h>
 #include <nanoHAL_StorageOperation.h>
 #include <nanoHAL_Graphics.h>
+#if HAL_USE_MMC_SPI
+extern "C" void SdCardShutdown();
+#endif
 
 #if (HAL_USE_CAN == TRUE)
 #include <nf_device_can_native_target.h>
@@ -186,6 +189,10 @@ void nanoHAL_Uninitialize(bool isPoweringDown)
 #if !defined(HAL_REDUCESIZE)
     // TODO need to call this but it's preventing the debug session from starting
     // Network_Uninitialize();
+#endif
+
+#if HAL_USE_MMC_SPI
+    SdCardShutdown();
 #endif
 
     FileSystemVolumeList::UninitializeVolumes();
