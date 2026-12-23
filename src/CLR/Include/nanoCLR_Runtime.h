@@ -4788,6 +4788,7 @@ struct CLR_RT_ExecutionEngine
 
     HRESULT EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback, CLR_RT_HeapBlock &state);
     HRESULT SpawnThreadPoolWork();
+    CLR_UINT32 CountBusyThreadPoolThreads();
     bool IsThreadPoolBusy();
     void DropThreadPoolHead();
     static void ThreadPoolTerminationCallback(void *param);

@@ -898,19 +898,28 @@ HRESULT CLR_RT_ExecutionEngine::EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback
     NANOCLR_NOCLEANUP();
 }
 
-bool CLR_RT_ExecutionEngine::IsThreadPoolBusy()
+CLR_UINT32 CLR_RT_ExecutionEngine::CountBusyThreadPoolThreads()
 {
     NATIVE_PROFILE_CLR_CORE();
+
+    CLR_UINT32 busy = 0;
 
     for (CLR_UINT32 i = 0; i < NANOCLR_THREADPOOL_MAX_THREADS; i++)
     {
         if (m_threadPoolThreads[i] != nullptr && !m_threadPoolThreads[i]->CanThreadBeReused())
         {
-            return true;
+            busy++;
         }
     }
 
-    return false;
+    return busy;
+}
+
+bool CLR_RT_ExecutionEngine::IsThreadPoolBusy()
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    return CountBusyThreadPoolThreads() > 0;
 }
 
 void CLR_RT_ExecutionEngine::DropThreadPoolHead()
@@ -934,6 +943,12 @@ HRESULT CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
     while (m_threadPoolCount > 0)
     {
         CLR_RT_Thread *th = nullptr;
+        bool creationFailed = false;
+
+        if (CountBusyThreadPoolThreads() >= m_threadPoolMax)
+        {
+            return S_OK;
+        }
 
         for (CLR_UINT32 i = 0; i < m_threadPoolMax; i++)
         {
@@ -942,11 +957,17 @@ HRESULT CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
                 th = m_threadPoolThreads[i];
                 break;
             }
+
+            if (m_threadPoolThreads[i] == nullptr)
+            {
+                creationFailed = true;
+                break;
+            }
         }
 
         if (th == nullptr)
         {
-            return S_OK;
+            return creationFailed ? CLR_E_OUT_OF_MEMORY : S_OK;
         }
 
         CLR_RT_HeapBlock delegateRef;
@@ -991,6 +1012,11 @@ HRESULT CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
         }
         else
         {
+            while (th->CurrentFrame()->Prev() != nullptr)
+            {
+                th->CurrentFrame()->Pop();
+            }
+
             th->m_status = status;
             th->m_dlg = nullptr;
 
@@ -1962,7 +1988,7 @@ HRESULT CLR_RT_ExecutionEngine::ScheduleThreads(int maxContextSwitch)
         }
         else
         {
-            if (m_threadsWaiting.IsEmpty())
+            if (m_threadsWaiting.IsEmpty() && m_threadPoolCount == 0)
             {
                 NANOCLR_SET_AND_LEAVE(CLR_S_NO_THREADS);
             }
