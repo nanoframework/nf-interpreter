@@ -831,6 +831,7 @@ HRESULT CLR_RT_ExecutionEngine::EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback
     CLR_RT_HeapBlock *slots;
     CLR_UINT32 capacity;
     CLR_UINT32 tail;
+    HRESULT spawn;
 
     newQueue.SetObjectReference(nullptr);
 
@@ -878,12 +879,55 @@ HRESULT CLR_RT_ExecutionEngine::EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback
         m_threadPoolCount++;
     }
 
-    SpawnThreadPoolWork();
+    spawn = SpawnThreadPoolWork();
+
+    if (FAILED(spawn) && !IsThreadPoolBusy())
+    {
+        queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+        capacity = queue->m_numOfElements / 2;
+        slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+        tail = ((m_threadPoolHead + m_threadPoolCount - 1) % capacity) * 2;
+
+        slots[tail].SetObjectReference(nullptr);
+        slots[tail + 1].SetObjectReference(nullptr);
+        m_threadPoolCount--;
+
+        NANOCLR_SET_AND_LEAVE(spawn);
+    }
 
     NANOCLR_NOCLEANUP();
 }
 
-void CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
+bool CLR_RT_ExecutionEngine::IsThreadPoolBusy()
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    for (CLR_UINT32 i = 0; i < NANOCLR_THREADPOOL_MAX_THREADS; i++)
+    {
+        if (m_threadPoolThreads[i] != nullptr && !m_threadPoolThreads[i]->CanThreadBeReused())
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void CLR_RT_ExecutionEngine::DropThreadPoolHead()
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    CLR_RT_HeapBlock_Array *queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+    CLR_RT_HeapBlock *slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+
+    slots[m_threadPoolHead * 2].SetObjectReference(nullptr);
+    slots[m_threadPoolHead * 2 + 1].SetObjectReference(nullptr);
+
+    m_threadPoolHead = (m_threadPoolHead + 1) % (queue->m_numOfElements / 2);
+    m_threadPoolCount--;
+}
+
+HRESULT CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
 {
     NATIVE_PROFILE_CLR_CORE();
 
@@ -902,7 +946,7 @@ void CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
 
         if (th == nullptr)
         {
-            return;
+            return S_OK;
         }
 
         CLR_RT_HeapBlock delegateRef;
@@ -921,45 +965,56 @@ void CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
         delegateRef.Assign(slots[index]);
         stateRef.Assign(slots[index + 1]);
 
-        if (SUCCEEDED(th->PushThreadProcDelegate(delegateRef.DereferenceDelegate())))
+        CLR_UINT32 status = th->m_status;
+        HRESULT hr = th->PushThreadProcDelegate(delegateRef.DereferenceDelegate());
+
+        if (SUCCEEDED(hr))
         {
             // the push may have moved the heap
-            queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
-            slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
-            slots[index].SetObjectReference(nullptr);
-            slots[index + 1].SetObjectReference(nullptr);
-
-            m_threadPoolHead = (m_threadPoolHead + 1) % (queue->m_numOfElements / 2);
-            m_threadPoolCount--;
+            DropThreadPoolHead();
 
             CLR_RT_StackFrame *stack = th->FirstFrame();
 
             if (stack->Next() != nullptr)
             {
                 int argumentsCount = stack->m_call.target->argumentsCount;
+                int firstArgument = (stack->m_call.target->flags & CLR_RECORD_METHODDEF::MD_Static) ? 0 : 1;
 
-                if (argumentsCount > 0)
+                if (argumentsCount > firstArgument)
                 {
                     stack->m_arguments[argumentsCount - 1].Assign(stateRef);
                 }
             }
 
             th->m_terminationCallback = CLR_RT_ExecutionEngine::ThreadPoolTerminationCallback;
-            th->m_terminationParameter = nullptr;
+            th->m_terminationParameter = th;
         }
         else
         {
-            // out of memory: the item stays queued and is retried when a worker ends or on the next enqueue
-            return;
+            th->m_status = status;
+            th->m_dlg = nullptr;
+
+            if (hr == CLR_E_OUT_OF_MEMORY)
+            {
+                // the item stays queued and is retried when a worker ends, on the next enqueue or by the scheduler
+                return hr;
+            }
+
+            // a failure that retrying won't fix: drop the item so it can't block the queue
+            DropThreadPoolHead();
         }
     }
+
+    return S_OK;
 }
 
 void CLR_RT_ExecutionEngine::ThreadPoolTerminationCallback(void *param)
 {
-    (void)param;
-
     NATIVE_PROFILE_CLR_CORE();
+
+    CLR_RT_Thread *th = (CLR_RT_Thread *)param;
+
+    CLR_RT_SubThread::DestroyInstance(th, (CLR_RT_SubThread *)th->m_subThreads.FirstNode(), 0);
 
     g_CLR_RT_ExecutionEngine.m_threadPoolCompleted++;
     g_CLR_RT_ExecutionEngine.SpawnThreadPoolWork();
@@ -3794,6 +3849,11 @@ CLR_INT64 CLR_RT_ExecutionEngine::ProcessTimer()
         // else
         {
             CheckTimers(timeoutMin);
+
+            if (m_threadPoolCount > 0 && !IsThreadPoolBusy())
+            {
+                SpawnThreadPoolWork();
+            }
 
             CheckThreads(timeoutMin, m_threadsReady);
             CheckThreads(timeoutMin, m_threadsWaiting);

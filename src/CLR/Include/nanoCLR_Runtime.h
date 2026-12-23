@@ -4787,7 +4787,9 @@ struct CLR_RT_ExecutionEngine
     bool EnsureSystemThread(CLR_RT_Thread *&thread, int priority);
 
     HRESULT EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback, CLR_RT_HeapBlock &state);
-    void SpawnThreadPoolWork();
+    HRESULT SpawnThreadPoolWork();
+    bool IsThreadPoolBusy();
+    void DropThreadPoolHead();
     static void ThreadPoolTerminationCallback(void *param);
     CLR_UINT32 GetThreadPoolInfo(int what);
 
