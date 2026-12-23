@@ -438,6 +438,7 @@ void CLR_RT_GarbageCollector::Mark()
 #endif
 
         CheckSingleBlock_Force(g_CLR_RT_ExecutionEngine.m_currentUICulture);
+        CheckSingleBlock_Force(g_CLR_RT_ExecutionEngine.m_threadPoolQueue);
 
 #if defined(NANOCLR_VALIDATE_APPDOMAIN_ISOLATION)
         (void)g_CLR_RT_ExecutionEngine.SetCurrentAppDomain(nullptr);

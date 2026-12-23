@@ -367,6 +367,18 @@ struct CLR_RT_SubThread;
 struct CLR_RT_Thread;
 struct CLR_RT_ExecutionEngine;
 
+#ifndef NANOCLR_THREADPOOL_MAX_THREADS
+#ifdef CONFIG_NF_THREADPOOL_MAX_THREADS
+#define NANOCLR_THREADPOOL_MAX_THREADS CONFIG_NF_THREADPOOL_MAX_THREADS
+#else
+#define NANOCLR_THREADPOOL_MAX_THREADS 4
+#endif
+#endif
+
+#ifndef NANOCLR_THREADPOOL_DEFAULT_THREADS
+#define NANOCLR_THREADPOOL_DEFAULT_THREADS ((NANOCLR_THREADPOOL_MAX_THREADS) < 2 ? (NANOCLR_THREADPOOL_MAX_THREADS) : 2)
+#endif
+
 struct CLR_RT_ExecutionEngine_PerfCounters;
 
 struct CLR_HW_Hardware;
@@ -4517,6 +4529,13 @@ struct CLR_RT_ExecutionEngine
 
     CLR_RT_HeapBlock *m_currentUICulture; // OBJECT HEAP - DO RELOCATION -
 
+    CLR_RT_HeapBlock *m_threadPoolQueue; // OBJECT HEAP - DO RELOCATION - object[] ring, two slots per work item
+    CLR_UINT32 m_threadPoolHead;
+    CLR_UINT32 m_threadPoolCount;
+    CLR_UINT32 m_threadPoolMax;
+    CLR_UINT32 m_threadPoolCompleted;
+    CLR_RT_Thread *m_threadPoolThreads[NANOCLR_THREADPOOL_MAX_THREADS]; // EVENT HEAP - NO RELOCATION -
+
     //--//
 
     CLR_RT_Thread *m_interruptThread; // EVENT HEAP - NO RELOCATION
@@ -4766,6 +4785,14 @@ struct CLR_RT_ExecutionEngine
     static void FinalizerTerminationCallback(void *arg);
     static void StaticConstructorTerminationCallback(void *arg);
     bool EnsureSystemThread(CLR_RT_Thread *&thread, int priority);
+
+    HRESULT EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback, CLR_RT_HeapBlock &state);
+    HRESULT SpawnThreadPoolWork();
+    CLR_UINT32 CountBusyThreadPoolThreads();
+    bool IsThreadPoolBusy();
+    void DropThreadPoolHead();
+    static void ThreadPoolTerminationCallback(void *param);
+    CLR_UINT32 GetThreadPoolInfo(int what);
 
     CLR_INT64 ProcessTimer();
 
