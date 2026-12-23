@@ -95,6 +95,13 @@ HRESULT CLR_RT_ExecutionEngine::ExecutionEngine_Initialize()
 
     m_currentUICulture = nullptr; // CLR_RT_HeapBlock*                   m_currentUICulture;
 
+    m_threadPoolQueue = nullptr;
+    m_threadPoolHead = 0;
+    m_threadPoolCount = 0;
+    m_threadPoolMax = NANOCLR_THREADPOOL_DEFAULT_THREADS;
+    m_threadPoolCompleted = 0;
+    memset(m_threadPoolThreads, 0, sizeof(m_threadPoolThreads));
+
     CLR_RT_HeapBlock_EndPoint::HandlerMethod_Initialize();
     CLR_RT_HeapBlock_NativeEventDispatcher::HandlerMethod_Initialize();
 
@@ -259,6 +266,10 @@ void CLR_RT_ExecutionEngine::ExecutionEngine_Cleanup()
     m_finalizerThread = nullptr;
     m_cctorThread = nullptr;
     m_timerThread = nullptr;
+    memset(m_threadPoolThreads, 0, sizeof(m_threadPoolThreads));
+    m_threadPoolQueue = nullptr;
+    m_threadPoolHead = 0;
+    m_threadPoolCount = 0;
 
     g_CLR_RT_TypeSystem.TypeSystem_Cleanup();
     g_CLR_RT_EventCache.EventCache_Cleanup();
@@ -454,6 +465,7 @@ void CLR_RT_ExecutionEngine::Relocate()
 #endif
 
     CLR_RT_GarbageCollector::Heap_Relocate((void **)&m_currentUICulture);
+    CLR_RT_GarbageCollector::Heap_Relocate((void **)&m_threadPoolQueue);
 
     m_weakReferences.Relocate();
 
@@ -807,6 +819,187 @@ void CLR_RT_ExecutionEngine::SpawnTimer()
         }
     }
     NANOCLR_FOREACH_NODE_END();
+}
+
+HRESULT CLR_RT_ExecutionEngine::EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback, CLR_RT_HeapBlock &state)
+{
+    NATIVE_PROFILE_CLR_CORE();
+    NANOCLR_HEADER();
+
+    CLR_RT_HeapBlock newQueue;
+    CLR_RT_HeapBlock_Array *queue;
+    CLR_RT_HeapBlock *slots;
+    CLR_UINT32 capacity;
+    CLR_UINT32 tail;
+
+    newQueue.SetObjectReference(nullptr);
+
+    {
+        CLR_RT_ProtectFromGC gc(newQueue);
+
+        queue = (m_threadPoolQueue == nullptr) ? nullptr : (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+        capacity = (queue == nullptr) ? 0 : queue->m_numOfElements / 2;
+
+        if (m_threadPoolCount == capacity)
+        {
+            CLR_UINT32 newCapacity = (capacity == 0) ? 8 : capacity * 2;
+
+            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
+                newQueue,
+                newCapacity * 2,
+                g_CLR_RT_WellKnownTypes.Object));
+
+            CLR_RT_HeapBlock *newSlots = (CLR_RT_HeapBlock *)newQueue.DereferenceArray()->GetFirstElement();
+
+            if (queue != nullptr)
+            {
+                // the allocation may have compacted the heap: read the queue again
+                queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+                slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+
+                for (CLR_UINT32 i = 0; i < m_threadPoolCount; i++)
+                {
+                    CLR_UINT32 source = ((m_threadPoolHead + i) % capacity) * 2;
+
+                    newSlots[i * 2].Assign(slots[source]);
+                    newSlots[i * 2 + 1].Assign(slots[source + 1]);
+                }
+            }
+
+            m_threadPoolQueue = newQueue.Dereference();
+            m_threadPoolHead = 0;
+            queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+            capacity = newCapacity;
+        }
+
+        slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+        tail = ((m_threadPoolHead + m_threadPoolCount) % capacity) * 2;
+
+        slots[tail].Assign(callback);
+        slots[tail + 1].Assign(state);
+        m_threadPoolCount++;
+    }
+
+    SpawnThreadPoolWork();
+
+    NANOCLR_NOCLEANUP();
+}
+
+void CLR_RT_ExecutionEngine::SpawnThreadPoolWork()
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    while (m_threadPoolCount > 0)
+    {
+        CLR_RT_Thread *th = nullptr;
+
+        for (CLR_UINT32 i = 0; i < m_threadPoolMax; i++)
+        {
+            if (EnsureSystemThread(m_threadPoolThreads[i], ThreadPriority::Normal))
+            {
+                th = m_threadPoolThreads[i];
+                break;
+            }
+        }
+
+        if (th == nullptr)
+        {
+            return;
+        }
+
+        CLR_RT_HeapBlock delegateRef;
+        CLR_RT_HeapBlock stateRef;
+
+        delegateRef.SetObjectReference(nullptr);
+        stateRef.SetObjectReference(nullptr);
+
+        CLR_RT_ProtectFromGC gcDelegate(delegateRef);
+        CLR_RT_ProtectFromGC gcState(stateRef);
+
+        CLR_RT_HeapBlock_Array *queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+        CLR_RT_HeapBlock *slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+        CLR_UINT32 index = m_threadPoolHead * 2;
+
+        delegateRef.Assign(slots[index]);
+        stateRef.Assign(slots[index + 1]);
+
+        if (SUCCEEDED(th->PushThreadProcDelegate(delegateRef.DereferenceDelegate())))
+        {
+            // the push may have moved the heap
+            queue = (CLR_RT_HeapBlock_Array *)m_threadPoolQueue;
+            slots = (CLR_RT_HeapBlock *)queue->GetFirstElement();
+            slots[index].SetObjectReference(nullptr);
+            slots[index + 1].SetObjectReference(nullptr);
+
+            m_threadPoolHead = (m_threadPoolHead + 1) % (queue->m_numOfElements / 2);
+            m_threadPoolCount--;
+
+            CLR_RT_StackFrame *stack = th->FirstFrame();
+
+            if (stack->Next() != nullptr)
+            {
+                int argumentsCount = stack->m_call.target->argumentsCount;
+
+                if (argumentsCount > 0)
+                {
+                    stack->m_arguments[argumentsCount - 1].Assign(stateRef);
+                }
+            }
+
+            th->m_terminationCallback = CLR_RT_ExecutionEngine::ThreadPoolTerminationCallback;
+            th->m_terminationParameter = nullptr;
+        }
+        else
+        {
+            // out of memory: the item stays queued and is retried when a worker ends or on the next enqueue
+            return;
+        }
+    }
+}
+
+void CLR_RT_ExecutionEngine::ThreadPoolTerminationCallback(void *param)
+{
+    (void)param;
+
+    NATIVE_PROFILE_CLR_CORE();
+
+    g_CLR_RT_ExecutionEngine.m_threadPoolCompleted++;
+    g_CLR_RT_ExecutionEngine.SpawnThreadPoolWork();
+}
+
+CLR_UINT32 CLR_RT_ExecutionEngine::GetThreadPoolInfo(int what)
+{
+    NATIVE_PROFILE_CLR_CORE();
+
+    CLR_UINT32 threads = 0;
+    CLR_UINT32 busy = 0;
+
+    for (CLR_UINT32 i = 0; i < NANOCLR_THREADPOOL_MAX_THREADS; i++)
+    {
+        if (m_threadPoolThreads[i] != nullptr)
+        {
+            threads++;
+
+            if (!m_threadPoolThreads[i]->CanThreadBeReused())
+            {
+                busy++;
+            }
+        }
+    }
+
+    switch (what)
+    {
+        case 0:
+            return m_threadPoolMax;
+        case 1:
+            return threads;
+        case 2:
+            return busy;
+        case 3:
+            return m_threadPoolCount;
+        default:
+            return m_threadPoolCompleted;
+    }
 }
 
 CLR_UINT8 CLR_RT_ExecutionEngine::GetStaticConstructorState(

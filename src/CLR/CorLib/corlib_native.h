@@ -1081,6 +1081,15 @@ struct Library_corlib_native_System_Threading_Timeout
     //--//
 };
 
+struct Library_corlib_native_System_Threading_ThreadPoolNative
+{
+    NANOCLR_NATIVE_DECLARE(Enqueue___STATIC__VOID__OBJECT__OBJECT);
+    NANOCLR_NATIVE_DECLARE(GetInfo___STATIC__I4__I4);
+    NANOCLR_NATIVE_DECLARE(SetMaxThreads___STATIC__BOOLEAN__I4);
+
+    //--//
+};
+
 struct Library_corlib_native_System_Threading_Timer
 {
     static const int FIELD___timer = 1;

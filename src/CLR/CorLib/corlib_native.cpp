@@ -247,6 +247,9 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_Threading_Thread::get_ThreadState___SystemThreadingThreadState,
     Library_corlib_native_System_Threading_Thread::set_Priority___VOID__SystemThreadingThreadPriority,
     Library_corlib_native_System_Threading_Thread::set_ThreadSlot___STATIC__VOID__OBJECT,
+    Library_corlib_native_System_Threading_ThreadPoolNative::Enqueue___STATIC__VOID__OBJECT__OBJECT,
+    Library_corlib_native_System_Threading_ThreadPoolNative::GetInfo___STATIC__I4__I4,
+    Library_corlib_native_System_Threading_ThreadPoolNative::SetMaxThreads___STATIC__BOOLEAN__I4,
     Library_corlib_native_System_Threading_Timer::Change___BOOLEAN__I4__I4,
     Library_corlib_native_System_Threading_Timer::Change___BOOLEAN__SystemTimeSpan__SystemTimeSpan,
     Library_corlib_native_System_Threading_Timer::Dispose___VOID,
@@ -485,6 +488,9 @@ static const CLR_RT_MethodHandler method_lookup[] =
     Library_corlib_native_System_Threading_Thread::get_ThreadState___SystemThreadingThreadState,
     Library_corlib_native_System_Threading_Thread::set_Priority___VOID__SystemThreadingThreadPriority,
     Library_corlib_native_System_Threading_Thread::set_ThreadSlot___STATIC__VOID__OBJECT,
+    Library_corlib_native_System_Threading_ThreadPoolNative::Enqueue___STATIC__VOID__OBJECT__OBJECT,
+    Library_corlib_native_System_Threading_ThreadPoolNative::GetInfo___STATIC__I4__I4,
+    Library_corlib_native_System_Threading_ThreadPoolNative::SetMaxThreads___STATIC__BOOLEAN__I4,
     Library_corlib_native_System_Threading_Timer::Change___BOOLEAN__I4__I4,
     Library_corlib_native_System_Threading_Timer::Change___BOOLEAN__SystemTimeSpan__SystemTimeSpan,
     Library_corlib_native_System_Threading_Timer::Dispose___VOID,
@@ -522,11 +528,11 @@ const CLR_RT_NativeAssemblyData g_CLR_AssemblyNative_mscorlib =
 
 #if CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0x01606614,
+    0xF946CFBB,
 
 #elif !CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0x56639A5F,
+    0x0130B5ED,
 
 #else
 #error "CONFIG_NF_FEATURE_SUPPORT_REFLECTION has to be define either TRUE or FALSE. Check the build options."

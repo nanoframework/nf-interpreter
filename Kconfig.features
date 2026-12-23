@@ -65,6 +65,13 @@ config NF_FEATURE_SUPPORT_REFLECTION
     bool "System.Reflection API support"
     default y
 
+config NF_THREADPOOL_MAX_THREADS
+    int "Maximum number of thread pool threads"
+    range 1 8
+    default 4
+    help
+      Upper bound for the number of CLR threads the managed thread pool can run work items on.
+
 config NF_FEATURE_BINARY_SERIALIZATION
     bool "Binary serialization support"
     default y

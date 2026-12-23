@@ -70,6 +70,7 @@
     <ClCompile Include="corlib_native_System_Threading_Monitor.cpp" />
     <ClCompile Include="corlib_native_System_Threading_SpinWait.cpp" />
     <ClCompile Include="corlib_native_System_Threading_Thread.cpp" />
+    <ClCompile Include="corlib_native_System_Threading_ThreadPoolNative.cpp" />
     <ClCompile Include="corlib_native_System_Threading_Timer.cpp" />
     <ClCompile Include="corlib_native_System_Threading_WaitHandle.cpp" />
     <ClCompile Include="corlib_native_System_TimeSpan.cpp" />
