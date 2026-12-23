@@ -20,6 +20,20 @@ struct Library_nf_system_collections_System_Collections_Bucket
     //--//
 };
 
+struct Library_nf_system_collections_System_Collections_Generic_Comparer_1
+{
+    static const int FIELD_STATIC__s_default = 1;
+
+    //--//
+};
+
+struct Library_nf_system_collections_System_Collections_Generic_ComparisonComparer_1
+{
+    static const int FIELD___comparison = 1;
+
+    //--//
+};
+
 struct Library_nf_system_collections_System_Collections_Generic_DebugViewDictionaryItem_2
 {
     // renamed backing field '<Key>k__BackingField'
@@ -82,8 +96,9 @@ struct Library_nf_system_collections_System_Collections_Generic_Dictionary_2
     static const int FIELD___freeList = 4;
     static const int FIELD___freeCount = 5;
     static const int FIELD___version = 6;
-    static const int FIELD___keys = 7;
-    static const int FIELD___values = 8;
+    static const int FIELD___comparer = 7;
+    static const int FIELD___keys = 8;
+    static const int FIELD___values = 9;
 
     //--//
 };
@@ -112,9 +127,16 @@ struct Library_nf_system_collections_System_Collections_Generic_DictionaryValueC
     //--//
 };
 
+struct Library_nf_system_collections_System_Collections_Generic_EqualityComparer_1
+{
+    static const int FIELD_STATIC__s_default = 2;
+
+    //--//
+};
+
 struct Library_nf_system_collections_System_Collections_Generic_HashHelpers
 {
-    static const int FIELD_STATIC__s_primes = 1;
+    static const int FIELD_STATIC__s_primes = 3;
 
     //--//
 };
@@ -146,7 +168,7 @@ struct Library_nf_system_collections_System_Collections_Generic_List_1__Enumerat
 
 struct Library_nf_system_collections_System_Collections_Generic_List_1
 {
-    static const int FIELD_STATIC__s_emptyArray = 2;
+    static const int FIELD_STATIC__s_emptyArray = 4;
 
     static const int FIELD___items = 1;
     static const int FIELD___size = 2;
@@ -157,7 +179,7 @@ struct Library_nf_system_collections_System_Collections_Generic_List_1
 
 struct Library_nf_system_collections_System_Collections_Hashtable
 {
-    static const int FIELD_STATIC___syncLock = 3;
+    static const int FIELD_STATIC___syncLock = 5;
 
     static const int FIELD___buckets = 1;
     static const int FIELD___loadsize = 2;
