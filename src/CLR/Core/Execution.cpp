@@ -844,10 +844,8 @@ HRESULT CLR_RT_ExecutionEngine::EnqueueThreadPoolWork(CLR_RT_HeapBlock &callback
         {
             CLR_UINT32 newCapacity = (capacity == 0) ? 8 : capacity * 2;
 
-            NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
-                newQueue,
-                newCapacity * 2,
-                g_CLR_RT_WellKnownTypes.Object));
+            NANOCLR_CHECK_HRESULT(
+                CLR_RT_HeapBlock_Array::CreateInstance(newQueue, newCapacity * 2, g_CLR_RT_WellKnownTypes.Object));
 
             CLR_RT_HeapBlock *newSlots = (CLR_RT_HeapBlock *)newQueue.DereferenceArray()->GetFirstElement();
 
