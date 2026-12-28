@@ -370,12 +370,6 @@ void Network_Interface_Remove_Station(uint16_t index)
     }
 }
 
-// Return the maximum number of stations
-int Network_Interface_Max_Stations()
-{
-    return ESP_WIFI_MAX_CONN_NUM;
-}
-
 //
 //
 //

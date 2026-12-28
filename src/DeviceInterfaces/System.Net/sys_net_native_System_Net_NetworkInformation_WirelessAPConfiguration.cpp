@@ -6,6 +6,17 @@
 
 #include "sys_net_native.h"
 
+#if defined(CONFIG_SOC_WIFI_SUPPORTED) || defined(CONFIG_SOC_WIRELESS_HOST_SUPPORTED)
+#include <esp_wifi_types.h>
+
+struct ConnectedStation
+{
+    uint8_t mac[6];
+    uint8_t rssi;
+    uint32_t phyModes;
+};
+#endif
+
 HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfiguration::
     GetWirelessAPConfigurationCount___STATIC__I4(CLR_RT_StackFrame &stack)
 {
@@ -172,11 +183,8 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     CLR_RT_HeapBlock *apStation;
     CLR_RT_HeapBlock *hbObj;
 
+    ConnectedStation stations[ESP_WIFI_MAX_CONN_NUM];
     uint16_t stationCount = 0;
-
-    uint8_t mac[6];
-    uint8_t rssi;
-    uint32_t phyModes = 0;
 
     // the cache is otherwise updated only when a station joins or leaves
     Network_Interface_update_Stations();
@@ -189,15 +197,18 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     // find <WirelessAPStation> type, don't bother checking the result as it exists for sure
     g_CLR_RT_TypeSystem.FindTypeDef("WirelessAPStation", "System.Net.NetworkInformation", apStationTypeDef);
 
-    // Count stations connected
-    for (int x = 0; x < Network_Interface_Max_Stations(); x++)
+    // Stations can join or leave at any time, so read them only once:
+    // the array has to be sized and filled from the same data
+    for (int x = 0; x < ESP_WIFI_MAX_CONN_NUM; x++)
     {
         if (index != 0 && x != index)
         {
             continue;
         }
 
-        if (Network_Interface_Get_Station(x, mac, &rssi, &phyModes))
+        ConnectedStation &station = stations[stationCount];
+
+        if (Network_Interface_Get_Station(x, station.mac, &station.rssi, &station.phyModes))
         {
             stationCount++;
         }
@@ -209,50 +220,36 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     // get a pointer to the first object in the array (which is of type <WirelessAPStation>)
     apStation = (CLR_RT_HeapBlock *)top.DereferenceArray()->GetFirstElement();
 
-    // Create Array
-    if (stationCount > 0)
+    for (int i = 0; i < stationCount; i++)
     {
-        for (int x = 0; x < Network_Interface_Max_Stations(); x++)
-        {
-            if (index != 0 && x != index)
-            {
-                continue;
-            }
+        // create an instance of <WirelessAPStation>
+        NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.NewObjectFromIndex(*apStation, apStationTypeDef));
 
-            if (Network_Interface_Get_Station(x, mac, &rssi, &phyModes))
-            {
-                // create an instance of <WirelessAPStation>
-                NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.NewObjectFromIndex(*apStation, apStationTypeDef));
+        // dereference the object in order to reach its fields
+        hbObj = apStation->Dereference();
 
-                // dereference the object in order to reach its fields
-                hbObj = apStation->Dereference();
+        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
+            hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress],
+            6,
+            g_CLR_RT_WellKnownTypes.m_UInt8));
+        memcpy(
+            hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress]
+                .DereferenceArray()
+                ->GetFirstElement(),
+            stations[i].mac,
+            6);
 
-                NANOCLR_CHECK_HRESULT(
-                    CLR_RT_HeapBlock_Array::CreateInstance(
-                        hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::
-                                  FIELD___macAddress],
-                        6,
-                        g_CLR_RT_WellKnownTypes.m_UInt8));
-                memcpy(
-                    hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress]
-                        .DereferenceArray()
-                        ->GetFirstElement(),
-                    mac,
-                    6);
+        CLR_RT_HeapBlock &rssiFieldRef =
+            hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___rssi];
+        CLR_INT8 *pRes2 = (CLR_INT8 *)&rssiFieldRef.NumericByRef().s1;
+        *pRes2 = stations[i].rssi;
 
-                CLR_RT_HeapBlock &rssiFieldRef =
-                    hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___rssi];
-                CLR_INT8 *pRes2 = (CLR_INT8 *)&rssiFieldRef.NumericByRef().s1;
-                *pRes2 = rssi;
+        CLR_RT_HeapBlock &phyModesFieldRef =
+            hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___phyModes];
+        CLR_INT32 *pRes3 = (CLR_INT32 *)&phyModesFieldRef.NumericByRef().s4;
+        *pRes3 = stations[i].phyModes;
 
-                CLR_RT_HeapBlock &phyModesFieldRef =
-                    hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___phyModes];
-                CLR_INT32 *pRes3 = (CLR_INT32 *)&phyModesFieldRef.NumericByRef().s4;
-                *pRes3 = phyModes;
-
-                apStation++;
-            }
-        }
+        apStation++;
     }
 
     NANOCLR_NOCLEANUP();
