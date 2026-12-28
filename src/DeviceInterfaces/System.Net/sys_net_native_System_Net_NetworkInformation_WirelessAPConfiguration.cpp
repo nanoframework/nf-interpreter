@@ -178,6 +178,9 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     uint8_t rssi;
     uint32_t phyModes = 0;
 
+    // the cache is otherwise updated only when a station joins or leaves
+    Network_Interface_update_Stations();
+
     CLR_RT_HeapBlock &top = stack.PushValue();
 
     // Get index of station info required or if index == 0 then return all connected stations
