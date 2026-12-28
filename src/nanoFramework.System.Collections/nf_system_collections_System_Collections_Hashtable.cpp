@@ -142,8 +142,7 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::ContainsNati
     FAULT_ON_NULL_ARG(key);
 
     stack.SetResult_Boolean(
-        FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, stack.Arg2().NumericByRef().s4, nullptr) !=
-        nullptr);
+        FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, stack.Arg2().NumericByRef().s4, nullptr) != nullptr);
 
     NANOCLR_NOCLEANUP();
 }

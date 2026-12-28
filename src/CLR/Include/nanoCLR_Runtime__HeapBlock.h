@@ -2921,10 +2921,10 @@ struct CLR_RT_HeapBlock_ArrayList : public CLR_RT_HeapBlock
 
 #if CONFIG_API_NANOFRAMEWORK_SYSTEM_COLLECTIONS
 
-#define Library_nf_system_collections_System_Collections_Queue__FIELD___array 1
-#define Library_nf_system_collections_System_Collections_Queue__FIELD___head  2
-#define Library_nf_system_collections_System_Collections_Queue__FIELD___tail  3
-#define Library_nf_system_collections_System_Collections_Queue__FIELD___size  4
+#define Library_nf_system_collections_System_Collections_Queue__FIELD___array   1
+#define Library_nf_system_collections_System_Collections_Queue__FIELD___head    2
+#define Library_nf_system_collections_System_Collections_Queue__FIELD___tail    3
+#define Library_nf_system_collections_System_Collections_Queue__FIELD___size    4
 #define Library_nf_system_collections_System_Collections_Queue__FIELD___version 5
 
 struct CLR_RT_HeapBlock_Queue : public CLR_RT_HeapBlock
@@ -2998,12 +2998,14 @@ struct CLR_RT_HeapBlock_Queue : public CLR_RT_HeapBlock
     }
     __inline void IncrementVersion()
     {
-        ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Queue__FIELD___version].NumericByRef().s4++;
+        ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Queue__FIELD___version]
+            .NumericByRef()
+            .s4++;
     }
 };
 
-#define Library_nf_system_collections_System_Collections_Stack__FIELD___array 1
-#define Library_nf_system_collections_System_Collections_Stack__FIELD___size  2
+#define Library_nf_system_collections_System_Collections_Stack__FIELD___array   1
+#define Library_nf_system_collections_System_Collections_Stack__FIELD___size    2
 #define Library_nf_system_collections_System_Collections_Stack__FIELD___version 3
 
 struct CLR_RT_HeapBlock_Stack : public CLR_RT_HeapBlock
@@ -3046,7 +3048,9 @@ struct CLR_RT_HeapBlock_Stack : public CLR_RT_HeapBlock
     }
     __inline void IncrementVersion()
     {
-        ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Stack__FIELD___version].NumericByRef().s4++;
+        ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Stack__FIELD___version]
+            .NumericByRef()
+            .s4++;
     }
 };
 
