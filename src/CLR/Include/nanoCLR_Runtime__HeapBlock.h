@@ -3000,7 +3000,7 @@ struct CLR_RT_HeapBlock_Queue : public CLR_RT_HeapBlock
     {
         ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Queue__FIELD___version]
             .NumericByRef()
-            .s4++;
+            .u4++;
     }
 };
 
@@ -3050,7 +3050,7 @@ struct CLR_RT_HeapBlock_Stack : public CLR_RT_HeapBlock
     {
         ((CLR_RT_HeapBlock *)this)[Library_nf_system_collections_System_Collections_Stack__FIELD___version]
             .NumericByRef()
-            .s4++;
+            .u4++;
     }
 };
 
