@@ -137,7 +137,7 @@ HRESULT CLR_RT_HeapBlock_Queue::ObjArrayMemcpy(
 {
     NANOCLR_HEADER();
 
-    memcpy(arraySrc->GetElement(indexSrc), arrayDst->GetElement(indexDst), length * sizeof(struct CLR_RT_HeapBlock));
+    memcpy(arrayDst->GetElement(indexDst), arraySrc->GetElement(indexSrc), length * sizeof(struct CLR_RT_HeapBlock));
 
     NANOCLR_NOCLEANUP_NOLABEL();
 }
