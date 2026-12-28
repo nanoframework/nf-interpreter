@@ -837,7 +837,13 @@ static CLR_PMETADATA GetHandlerSearchIP(const CLR_RT_StackFrame *stack, bool isR
         return nullptr;
     }
 
-    return (isReturnAddress || (stack->m_flags & CLR_RT_StackFrame::c_InvalidIP) == 0) ? stack->m_IP - 1 : stack->m_IP;
+    return isReturnAddress ? stack->m_IP - 1 : stack->m_IP;
+}
+
+static bool IsStaticConstructorFrame(const CLR_RT_StackFrame *stack)
+{
+    return stack->m_call.target != nullptr &&
+           (stack->m_call.target->flags & CLR_RECORD_METHODDEF::MD_StaticConstructor) != 0;
 }
 
 HRESULT CLR_RT_Thread::ProcessException_Phase1()
@@ -868,6 +874,9 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
     {
         stack = CurrentFrame();
     }
+
+    CLR_RT_StackFrame *startFrame = stack;
+    bool calleeIsStaticConstructor = false;
 
     // Search for a willing catch handler.
     while (stack->Caller() != nullptr)
@@ -926,11 +935,11 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
             }
             else
             {
+                bool isReturnAddress = (stack != startFrame) && !calleeIsStaticConstructor;
 #ifndef NANOCLR_NO_IL_INLINE
-                ip = GetHandlerSearchIP(stack, tmpInline.m_IP != nullptr);
-#else
-                ip = GetHandlerSearchIP(stack, false);
+                isReturnAddress |= (tmpInline.m_IP != nullptr);
 #endif
+                ip = GetHandlerSearchIP(stack, isReturnAddress);
             }
 
             if (ip) // No IP? Either out of memory during allocation of stack frame or native method.
@@ -1109,6 +1118,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
         {
 #endif
 
+            calleeIsStaticConstructor = IsStaticConstructorFrame(stack);
             stack = stack->Caller();
         }
     }
@@ -1405,8 +1415,8 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
         else
 #endif
         {
+            ipIsReturnAddress = !IsStaticConstructorFrame(iterStack);
             iterStack->Pop(); // No finally's for the current ip in this method, pop to the next.
-            ipIsReturnAddress = false;
         }
         iterStack = CurrentFrame();
 
