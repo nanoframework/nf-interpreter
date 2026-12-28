@@ -16,6 +16,71 @@ const size_t lenghtOfPrimes = ARRAYSIZE(s_primes);
 
 typedef Library_nf_system_collections_System_Collections_Bucket BucketType;
 
+// Searches the probe sequence of the key.
+// Returns the bucket that holds the key, or nullptr when the key isn't in the table.
+// When freeSlot isn't null, it receives the index of the first slot where the key can be inserted
+// (a bucket emptied by Remove or Clear, or a slot never used), or -1 when there is none.
+static CLR_RT_HeapBlock *FindBucket(
+    CLR_RT_HeapBlock_Array *buckets,
+    CLR_RT_HeapBlock *key,
+    int32_t keyHashCode,
+    int32_t *freeSlot)
+{
+    uint32_t seed;
+    uint32_t incr;
+    uint32_t bucketsLength = buckets->m_numOfElements;
+    uint32_t hashcode = Library_nf_system_collections_System_Collections_Hashtable::InitHash(
+        keyHashCode,
+        (int32_t)bucketsLength,
+        &seed,
+        &incr);
+    uint32_t bucketNumber = seed % bucketsLength;
+    CLR_RT_HeapBlock *bucket;
+    CLR_RT_HeapBlock *bucketKey;
+
+    if (freeSlot != nullptr)
+    {
+        *freeSlot = -1;
+    }
+
+    for (uint32_t entry = 0; entry < bucketsLength; entry++)
+    {
+        bucket = ((CLR_RT_HeapBlock *)buckets->GetElement(bucketNumber))->Dereference();
+
+        if (bucket == nullptr)
+        {
+            // slot never used: the key can't be further along the probe sequence
+            if (freeSlot != nullptr && *freeSlot < 0)
+            {
+                *freeSlot = (int32_t)bucketNumber;
+            }
+
+            return nullptr;
+        }
+
+        bucketKey = bucket[BucketType::FIELD___key].Dereference();
+
+        if (bucketKey == nullptr)
+        {
+            // emptied by Remove or Clear: the key can still be further along the probe sequence
+            if (freeSlot != nullptr && *freeSlot < 0)
+            {
+                *freeSlot = (int32_t)bucketNumber;
+            }
+        }
+        else if (
+            bucket[BucketType::FIELD___hash].NumericByRef().u4 == hashcode &&
+            CLR_RT_HeapBlock::ObjectsEqual(*bucketKey, *key, true))
+        {
+            return bucket;
+        }
+
+        bucketNumber = (bucketNumber + incr) % bucketsLength;
+    }
+
+    return nullptr;
+}
+
 HRESULT Library_nf_system_collections_System_Collections_Hashtable::Clear___VOID(CLR_RT_StackFrame &stack)
 {
     NANOCLR_HEADER();
@@ -67,18 +132,7 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::ContainsNati
 {
     NANOCLR_HEADER();
 
-    int32_t entry = 0;
-    int32_t bucketNumber;
-    uint32_t hashcode;
-    int32_t keyHashCode;
-    uint32_t seed;
-    uint32_t incr;
-    int32_t bucketsLength;
     CLR_RT_HeapBlock *key;
-    CLR_RT_HeapBlock *bucket;
-    CLR_RT_HeapBlock *bucketElement;
-    CLR_RT_HeapBlock_Array *buckets;
-
     CLR_RT_HeapBlock *pThis;
 
     pThis = (CLR_RT_HeapBlock *)stack.This();
@@ -87,36 +141,9 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::ContainsNati
     key = stack.Arg1().Dereference();
     FAULT_ON_NULL_ARG(key);
 
-    keyHashCode = stack.Arg2().NumericByRef().s4;
-
-    buckets = pThis[FIELD___buckets].DereferenceArray();
-    bucketsLength = buckets->m_numOfElements;
-
-    hashcode = InitHash(keyHashCode, bucketsLength, &seed, &incr);
-
-    bucketNumber = (int)(seed % (uint32_t)bucketsLength);
-
-    do
-    {
-        bucketElement = ((CLR_RT_HeapBlock *)buckets->GetElement(bucketNumber));
-        bucket = bucketElement->Dereference();
-
-        if (bucket != nullptr && bucket[BucketType::FIELD___key].Dereference() != nullptr &&
-            (bucket[BucketType::FIELD___hash].NumericByRef().u4 == hashcode) &&
-            (CLR_RT_HeapBlock::ObjectsEqual(*bucket[BucketType::FIELD___key].Dereference(), *key, true)))
-        {
-            // found
-            stack.SetResult_Boolean(true);
-
-            NANOCLR_SET_AND_LEAVE(S_OK)
-        }
-
-        bucketNumber = (int32_t)((bucketNumber + incr) % (uint32_t)bucketsLength);
-
-    } while (++entry < bucketsLength);
-
-    // not found
-    stack.SetResult_Boolean(false);
+    stack.SetResult_Boolean(
+        FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, stack.Arg2().NumericByRef().s4, nullptr) !=
+        nullptr);
 
     NANOCLR_NOCLEANUP();
 }
@@ -126,18 +153,8 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::RemoveNative
 {
     NANOCLR_HEADER();
 
-    int32_t entry = 0;
-    int32_t bucketNumber;
-    uint32_t hashcode;
-    int32_t keyHashCode;
-    uint32_t seed;
-    uint32_t incr;
-    int32_t bucketsLength;
     CLR_RT_HeapBlock *key;
     CLR_RT_HeapBlock *bucket;
-    CLR_RT_HeapBlock *bucketElement;
-    CLR_RT_HeapBlock_Array *buckets;
-
     CLR_RT_HeapBlock *pThis;
 
     pThis = (CLR_RT_HeapBlock *)stack.This();
@@ -146,42 +163,23 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::RemoveNative
     key = stack.Arg1().Dereference();
     FAULT_ON_NULL_ARG(key);
 
-    keyHashCode = stack.Arg2().NumericByRef().s4;
+    bucket = FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, stack.Arg2().NumericByRef().s4, nullptr);
 
-    buckets = pThis[FIELD___buckets].DereferenceArray();
-    bucketsLength = buckets->m_numOfElements;
-
-    hashcode = InitHash(keyHashCode, bucketsLength, &seed, &incr);
-
-    bucketNumber = (int)(seed % (uint32_t)bucketsLength);
-
-    do
+    if (bucket != nullptr)
     {
-        bucketElement = ((CLR_RT_HeapBlock *)buckets->GetElement(bucketNumber));
-        bucket = bucketElement->Dereference();
+        // keep the bucket object: it marks the slot as emptied, so lookups continue past it
 
-        if (bucket != nullptr && bucket[BucketType::FIELD___key].Dereference() != nullptr &&
-            (bucket[BucketType::FIELD___hash].NumericByRef().u4 == hashcode) &&
-            (CLR_RT_HeapBlock::ObjectsEqual(*bucket[BucketType::FIELD___key].Dereference(), *key, true)))
-        {
-            // Clear hash field, then key, then value
+        // Clear hash field, then key, then value
+        bucket[BucketType::FIELD___hash].NumericByRef().u4 = 0;
+        bucket[BucketType::FIELD___value].SetObjectReference(nullptr);
+        bucket[BucketType::FIELD___key].SetObjectReference(nullptr);
 
-            bucket[BucketType::FIELD___hash].NumericByRef().u4 = 0;
-            bucket[BucketType::FIELD___value].SetObjectReference(nullptr);
-            bucket[BucketType::FIELD___key].SetObjectReference(nullptr);
+        // subtract count field
+        pThis[FIELD___count].NumericByRef().s4--;
 
-            // subtract count field
-            pThis[FIELD___count].NumericByRef().s4--;
-
-            // update version
-            pThis[FIELD___version].NumericByRef().s4++;
-
-            NANOCLR_SET_AND_LEAVE(S_OK)
-        }
-
-        bucketNumber = (int32_t)((bucketNumber + incr) % (uint32_t)bucketsLength);
-
-    } while (++entry < bucketsLength);
+        // update version
+        pThis[FIELD___version].NumericByRef().s4++;
+    }
 
     NANOCLR_NOCLEANUP();
 }
@@ -192,19 +190,11 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::InsertNative
     NANOCLR_HEADER();
 
     bool add;
-    uint32_t entry = 0;
-    int32_t bucketNumber;
-    uint32_t hashcode;
     int32_t keyHashCode;
-    uint32_t seed;
-    uint32_t incr;
-    uint32_t bucketsLength;
+    int32_t freeSlot;
     CLR_RT_HeapBlock *key;
-    CLR_RT_HeapBlock *newValue;
     CLR_RT_HeapBlock *bucket;
     CLR_RT_HeapBlock *bucketElement;
-    CLR_RT_HeapBlock_Array *buckets;
-
     CLR_RT_HeapBlock *pThis;
 
     pThis = (CLR_RT_HeapBlock *)stack.This();
@@ -212,8 +202,6 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::InsertNative
 
     key = stack.Arg1().Dereference();
     FAULT_ON_NULL_ARG(key);
-
-    newValue = stack.Arg2().Dereference();
 
     add = (bool)stack.Arg3().NumericByRef().u1;
 
@@ -224,73 +212,60 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::InsertNative
         NANOCLR_CHECK_HRESULT(Expand(stack));
     }
 
-    buckets = pThis[FIELD___buckets].DereferenceArray();
-    bucketsLength = buckets->m_numOfElements;
+    // search the whole probe sequence first: the key can sit past an emptied bucket
+    bucket = FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, keyHashCode, &freeSlot);
 
-    hashcode = InitHash(keyHashCode, bucketsLength, &seed, &incr);
-
-    bucketNumber = (int)(seed % bucketsLength);
-
-    do
+    if (bucket != nullptr)
     {
-        bucketElement = ((CLR_RT_HeapBlock *)buckets->GetElement(bucketNumber));
-        bucket = bucketElement->Dereference();
-
-        // Insert the key/value pair into this bucket if this bucket is empty
-        if (bucket == nullptr || (bucket != nullptr && bucket[BucketType::FIELD___key].Dereference() == nullptr))
+        if (add)
         {
-            // We pretty much have to insert in this order.  Don't set hash
-            // code until the value & key are set appropriately.
-
-            CLR_RT_TypeDef_Index bucketTypeDef;
-            CLR_RT_HeapBlock newBucket;
-
-            if (bucket == nullptr)
-            {
-                // find <Bucket> type, don't bother checking the result as it exists for sure
-                g_CLR_RT_TypeSystem.FindTypeDef("Bucket", "System.Collections", bucketTypeDef);
-                // create a new <Bucket>
-                NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.NewObjectFromIndex(newBucket, bucketTypeDef));
-                bucketElement->LoadFromReference(newBucket);
-                bucket = bucketElement->Dereference();
-            }
-
-            bucket[BucketType::FIELD___hash].NumericByRef().u4 = hashcode;
-            bucket[BucketType::FIELD___value].SetObjectReference(newValue);
-            bucket[BucketType::FIELD___key].SetObjectReference(key);
-
-            // add count field
-            pThis[FIELD___count].NumericByRef().s4++;
-
-            // update version
-            pThis[FIELD___version].NumericByRef().s4++;
-
-            NANOCLR_SET_AND_LEAVE(S_OK)
+            // entry already exists
+            NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_PARAMETER)
         }
 
-        if (bucket != nullptr &&
-            (CLR_RT_HeapBlock::ObjectsEqual(*bucket[BucketType::FIELD___key].Dereference(), *key, true)))
-        {
-            if (add)
-            {
-                // entry already exists
-                NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_PARAMETER)
-            }
+        bucket[BucketType::FIELD___value].SetObjectReference(stack.Arg2().Dereference());
 
-            bucket[BucketType::FIELD___value].SetObjectReference(newValue);
+        // update version
+        pThis[FIELD___version].NumericByRef().s4++;
 
-            // update version
-            pThis[FIELD___version].NumericByRef().s4++;
+        NANOCLR_SET_AND_LEAVE(S_OK)
+    }
 
-            NANOCLR_SET_AND_LEAVE(S_OK)
-        }
+    if (freeSlot < 0)
+    {
+        // got here, found no place for this
+        NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_OPERATION)
+    }
 
-        bucketNumber = (int32_t)((bucketNumber + incr) % bucketsLength);
+    bucketElement = (CLR_RT_HeapBlock *)pThis[FIELD___buckets].DereferenceArray()->GetElement(freeSlot);
 
-    } while (++entry < bucketsLength);
+    if (bucketElement->Dereference() == nullptr)
+    {
+        CLR_RT_TypeDef_Index bucketTypeDef;
+        CLR_RT_HeapBlock newBucket;
 
-    // got here, found no place for this
-    NANOCLR_SET_AND_LEAVE(CLR_E_INVALID_OPERATION)
+        // find <Bucket> type, don't bother checking the result as it exists for sure
+        g_CLR_RT_TypeSystem.FindTypeDef("Bucket", "System.Collections", bucketTypeDef);
+
+        // create a new <Bucket>
+        NANOCLR_CHECK_HRESULT(g_CLR_RT_ExecutionEngine.NewObjectFromIndex(newBucket, bucketTypeDef));
+
+        bucketElement->LoadFromReference(newBucket);
+    }
+
+    bucket = bucketElement->Dereference();
+
+    // We pretty much have to insert in this order.  Don't set hash
+    // code until the value & key are set appropriately.
+    bucket[BucketType::FIELD___hash].NumericByRef().u4 = (uint32_t)keyHashCode;
+    bucket[BucketType::FIELD___value].SetObjectReference(stack.Arg2().Dereference());
+    bucket[BucketType::FIELD___key].SetObjectReference(key);
+
+    // add count field
+    pThis[FIELD___count].NumericByRef().s4++;
+
+    // update version
+    pThis[FIELD___version].NumericByRef().s4++;
 
     NANOCLR_NOCLEANUP();
 }
@@ -300,18 +275,8 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::GetNative___
 {
     NANOCLR_HEADER();
 
-    int32_t entry = 0;
-    int32_t bucketNumber;
-    uint32_t hashcode;
-    int32_t keyHashCode;
-    uint32_t seed;
-    uint32_t incr;
-    int32_t bucketsLength;
     CLR_RT_HeapBlock *key;
     CLR_RT_HeapBlock *bucket;
-    CLR_RT_HeapBlock *bucketElement;
-    CLR_RT_HeapBlock_Array *buckets;
-
     CLR_RT_HeapBlock *pThis;
 
     pThis = (CLR_RT_HeapBlock *)stack.This();
@@ -320,32 +285,10 @@ HRESULT Library_nf_system_collections_System_Collections_Hashtable::GetNative___
     key = stack.Arg1().Dereference();
     FAULT_ON_NULL_ARG(key);
 
-    keyHashCode = stack.Arg2().NumericByRef().s4;
+    bucket = FindBucket(pThis[FIELD___buckets].DereferenceArray(), key, stack.Arg2().NumericByRef().s4, nullptr);
 
-    buckets = pThis[FIELD___buckets].DereferenceArray();
-    bucketsLength = buckets->m_numOfElements;
-
-    hashcode = InitHash(keyHashCode, bucketsLength, &seed, &incr);
-
-    bucketNumber = (int)(seed % (uint32_t)bucketsLength);
-
-    do
-    {
-        bucketElement = ((CLR_RT_HeapBlock *)buckets->GetElement(bucketNumber));
-        bucket = bucketElement->Dereference();
-
-        if (bucket != nullptr && (bucket[BucketType::FIELD___hash].NumericByRef().u4 == hashcode) &&
-            (CLR_RT_HeapBlock::ObjectsEqual(*bucket[BucketType::FIELD___key].Dereference(), *key, true)))
-        {
-            stack.SetResult_Object(bucket[BucketType::FIELD___value].Dereference());
-            NANOCLR_SET_AND_LEAVE(S_OK)
-        }
-
-        bucketNumber = (int32_t)((bucketNumber + incr) % (uint32_t)bucketsLength);
-    } while (++entry < bucketsLength);
-
-    // no key found
-    stack.SetResult_Object(nullptr);
+    // no key found returns null
+    stack.SetResult_Object(bucket != nullptr ? bucket[BucketType::FIELD___value].Dereference() : nullptr);
 
     NANOCLR_NOCLEANUP();
 }

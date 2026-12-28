@@ -29,6 +29,7 @@ HRESULT CLR_RT_HeapBlock_Stack::Pop(CLR_RT_HeapBlock *&value)
     removed->SetObjectReference(nullptr);
 
     SetSize(size - 1);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -73,6 +74,7 @@ HRESULT CLR_RT_HeapBlock_Stack::Push(CLR_RT_HeapBlock *value)
     ((CLR_RT_HeapBlock *)array->GetElement(capacity - size))->SetObjectReference(value);
 
     SetSize(size);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -104,6 +106,7 @@ HRESULT CLR_RT_HeapBlock_Stack::Clear()
     NANOCLR_CHECK_HRESULT(array->ClearElements(array->m_numOfElements - size, size));
 
     SetSize(0);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -116,5 +119,8 @@ CT_ASSERT(
 CT_ASSERT(
     Library_nf_system_collections_System_Collections_Stack__FIELD___size ==
     Library_nf_system_collections_System_Collections_Stack::FIELD___size);
+CT_ASSERT(
+    Library_nf_system_collections_System_Collections_Stack__FIELD___version ==
+    Library_nf_system_collections_System_Collections_Stack::FIELD___version);
 
 #endif

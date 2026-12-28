@@ -179,8 +179,6 @@ struct Library_nf_system_collections_System_Collections_Generic_List_1
 
 struct Library_nf_system_collections_System_Collections_Hashtable
 {
-    static const int FIELD_STATIC___syncLock = 5;
-
     static const int FIELD___buckets = 1;
     static const int FIELD___loadsize = 2;
     static const int FIELD___loadFactor = 3;
@@ -235,6 +233,7 @@ struct Library_nf_system_collections_System_Collections_Queue
     static const int FIELD___head = 2;
     static const int FIELD___tail = 3;
     static const int FIELD___size = 4;
+    static const int FIELD___version = 5;
 
     NANOCLR_NATIVE_DECLARE(Clear___VOID);
     NANOCLR_NATIVE_DECLARE(CopyTo___VOID__SystemArray__I4);
@@ -249,11 +248,24 @@ struct Library_nf_system_collections_System_Collections_Stack
 {
     static const int FIELD___array = 1;
     static const int FIELD___size = 2;
+    static const int FIELD___version = 3;
 
     NANOCLR_NATIVE_DECLARE(Clear___VOID);
     NANOCLR_NATIVE_DECLARE(Peek___OBJECT);
     NANOCLR_NATIVE_DECLARE(Pop___OBJECT);
     NANOCLR_NATIVE_DECLARE(Push___VOID__OBJECT);
+
+    //--//
+};
+
+struct Library_nf_system_collections_System_Collections_VersionedArrayEnumerator
+{
+    static const int FIELD___collection = 1;
+    static const int FIELD___array = 2;
+    static const int FIELD___start = 3;
+    static const int FIELD___count = 4;
+    static const int FIELD___version = 5;
+    static const int FIELD___index = 6;
 
     //--//
 };
