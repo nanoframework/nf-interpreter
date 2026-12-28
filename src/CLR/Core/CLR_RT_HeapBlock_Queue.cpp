@@ -30,6 +30,7 @@ HRESULT CLR_RT_HeapBlock_Queue::Dequeue(CLR_RT_HeapBlock *&value)
     SetHead((head + 1) % array->m_numOfElements);
 
     SetSize(size - 1);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -77,6 +78,7 @@ HRESULT CLR_RT_HeapBlock_Queue::Enqueue(CLR_RT_HeapBlock *value)
     SetTail((tail + 1) % capacity);
 
     SetSize(size + 1);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -121,6 +123,7 @@ HRESULT CLR_RT_HeapBlock_Queue::Clear()
 
     SetHead(0);
     SetTail(0);
+    IncrementVersion();
 
     NANOCLR_NOCLEANUP();
 }
@@ -134,7 +137,7 @@ HRESULT CLR_RT_HeapBlock_Queue::ObjArrayMemcpy(
 {
     NANOCLR_HEADER();
 
-    memcpy(arraySrc->GetElement(indexSrc), arrayDst->GetElement(indexDst), length * sizeof(struct CLR_RT_HeapBlock));
+    memcpy(arrayDst->GetElement(indexDst), arraySrc->GetElement(indexSrc), length * sizeof(struct CLR_RT_HeapBlock));
 
     NANOCLR_NOCLEANUP_NOLABEL();
 }
@@ -190,5 +193,8 @@ CT_ASSERT(
 CT_ASSERT(
     Library_nf_system_collections_System_Collections_Queue__FIELD___size ==
     Library_nf_system_collections_System_Collections_Queue::FIELD___size);
+CT_ASSERT(
+    Library_nf_system_collections_System_Collections_Queue__FIELD___version ==
+    Library_nf_system_collections_System_Collections_Queue::FIELD___version);
 
 #endif
