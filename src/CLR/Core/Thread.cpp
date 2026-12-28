@@ -830,6 +830,16 @@ HRESULT CLR_RT_Thread::ProcessException_EndFinally()
     NANOCLR_NOCLEANUP();
 }
 
+static CLR_PMETADATA GetHandlerSearchIP(const CLR_RT_StackFrame *stack, bool isReturnAddress)
+{
+    if (stack->m_IP == nullptr)
+    {
+        return nullptr;
+    }
+
+    return (isReturnAddress || (stack->m_flags & CLR_RT_StackFrame::c_InvalidIP) == 0) ? stack->m_IP - 1 : stack->m_IP;
+}
+
 HRESULT CLR_RT_Thread::ProcessException_Phase1()
 {
     NATIVE_PROFILE_CLR_CORE();
@@ -916,7 +926,11 @@ HRESULT CLR_RT_Thread::ProcessException_Phase1()
             }
             else
             {
-                ip = stack->m_IP; // Normal case: use the IP where the exception was thrown.
+#ifndef NANOCLR_NO_IL_INLINE
+                ip = GetHandlerSearchIP(stack, tmpInline.m_IP != nullptr);
+#else
+                ip = GetHandlerSearchIP(stack, false);
+#endif
             }
 
             if (ip) // No IP? Either out of memory during allocation of stack frame or native method.
@@ -1154,6 +1168,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
     UnwindStack &us = m_nestedExceptions[m_nestedExceptionsPos - 1];
 
     CLR_RT_StackFrame *iterStack = CurrentFrame();
+    bool ipIsReturnAddress = false;
 
     CLR_RT_ExceptionHandler eh;
 
@@ -1195,7 +1210,7 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
                     // recursive functions with filtered handlers.
                     if (FindEhBlock(
                             iterStack,
-                            iterStack->m_IP,
+                            GetHandlerSearchIP(iterStack, ipIsReturnAddress),
                             (us.m_handlerStack == iterStack) ? us.m_handlerBlockStart : nullptr,
                             eh,
                             true))
@@ -1385,11 +1400,13 @@ HRESULT CLR_RT_Thread::ProcessException_Phase2()
         if (iterStack->m_inlineFrame)
         {
             iterStack->PopInline();
+            ipIsReturnAddress = true;
         }
         else
 #endif
         {
             iterStack->Pop(); // No finally's for the current ip in this method, pop to the next.
+            ipIsReturnAddress = false;
         }
         iterStack = CurrentFrame();
 
