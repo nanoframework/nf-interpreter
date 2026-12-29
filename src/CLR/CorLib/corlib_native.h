@@ -969,19 +969,6 @@ struct Library_corlib_native_System_Span_1
 
 #endif // CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-#if (CONFIG_NF_FEATURE_SUPPORT_REFLECTION != TRUE)
-
-struct Library_corlib_native_System_SpanByte
-{
-    static const int FIELD___array = 1;
-    static const int FIELD___start = 2;
-    static const int FIELD___length = 3;
-
-    //--//
-};
-
-#endif // CONFIG_NF_FEATURE_SUPPORT_REFLECTION
-
 struct Library_corlib_native_System_Threading_AutoResetEvent
 {
     NANOCLR_NATIVE_DECLARE(_ctor___VOID__BOOLEAN);

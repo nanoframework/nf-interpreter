@@ -532,7 +532,7 @@ const CLR_RT_NativeAssemblyData g_CLR_AssemblyNative_mscorlib =
 
 #elif !CONFIG_NF_FEATURE_SUPPORT_REFLECTION
 
-    0x0130B5ED,
+    0xEC175BCA,
 
 #else
 #error "CONFIG_NF_FEATURE_SUPPORT_REFLECTION has to be define either TRUE or FALSE. Check the build options."
