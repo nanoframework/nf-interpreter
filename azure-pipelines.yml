@@ -1703,7 +1703,7 @@ jobs:
 
     variables:
       DOTNET_NOLOGO: true
-      solution: "nanoFramework.CoreLibrary.sln"
+      solution: "nanoFramework.CoreLibrary.slnx"
       buildPlatform: "Any CPU"
       buildConfiguration: "Release"
 
@@ -1750,13 +1750,13 @@ jobs:
         displayName: NuGet restore
         retryCountOnTaskFailure: 5
         inputs:
-          restoreSolution: "**/nanoFramework.CoreLibrary.sln"
+          restoreSolution: "**/nanoFramework.CoreLibrary.slnx"
           feedsToUse: select
 
       - task: VSBuild@1
         condition: succeeded()
         inputs:
-          solution: "**/nanoFramework.CoreLibrary.sln"
+          solution: "**/nanoFramework.CoreLibrary.slnx"
           platform: "Any CPU"
           msbuildArgs: "/p:PublicRelease=true"
           configuration: "Release"
