@@ -43,7 +43,7 @@ HRESULT Library_corlib_native_System_Object::GetType___SystemType(CLR_RT_StackFr
 
     pObj = arg0.Dereference();
 
-    if (pObj && arg0.DataType() == DATATYPE_REFLECTION)
+    if (pObj && pObj->DataType() == DATATYPE_REFLECTION)
     {
         index.kind = REFLECTION_TYPE;
         index.levels = 0;
