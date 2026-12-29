@@ -302,10 +302,13 @@ int Network_Interface_Disconnect(int index)
 
 wifi_sta_info_t wireless_sta[ESP_WIFI_MAX_CONN_NUM] = {0};
 
+// wireless_sta is accessed from the Wi-Fi event task and from the CLR thread
+static portMUX_TYPE wirelessStaLock = portMUX_INITIALIZER_UNLOCKED;
+
 //
 //	Update save stations with rssi
 //
-void Network_Interface_update_Stations()
+void Network_Interface_Update_Stations()
 {
     esp_err_t ec;
     wifi_sta_list_t stations;
@@ -314,6 +317,8 @@ void Network_Interface_update_Stations()
 
     if (ec == ESP_OK)
     {
+        taskENTER_CRITICAL(&wirelessStaLock);
+
         // Find save station and update
         for (int x = 0; x < stations.num; x++)
         {
@@ -330,6 +335,8 @@ void Network_Interface_update_Stations()
                 }
             }
         }
+
+        taskEXIT_CRITICAL(&wirelessStaLock);
     }
 }
 
@@ -340,9 +347,12 @@ void Network_Interface_Add_Station(uint16_t index, uint8_t *macAddress)
 {
     if (index < ESP_WIFI_MAX_CONN_NUM)
     {
+        taskENTER_CRITICAL(&wirelessStaLock);
         memcpy(wireless_sta[index].mac, macAddress, 6);
         wireless_sta[index].reserved = 1;
-        Network_Interface_update_Stations();
+        taskEXIT_CRITICAL(&wirelessStaLock);
+
+        Network_Interface_Update_Stations();
     }
 }
 
@@ -352,8 +362,11 @@ void Network_Interface_Remove_Station(uint16_t index)
 {
     if (index < ESP_WIFI_MAX_CONN_NUM)
     {
+        taskENTER_CRITICAL(&wirelessStaLock);
         wireless_sta[index].reserved = 0;
-        Network_Interface_update_Stations();
+        taskEXIT_CRITICAL(&wirelessStaLock);
+
+        Network_Interface_Update_Stations();
     }
 }
 
@@ -368,6 +381,10 @@ int Network_Interface_Max_Stations()
 //
 bool Network_Interface_Get_Station(uint16_t index, uint8_t *macAddress, uint8_t *rssi, uint32_t *phyModes)
 {
+    bool found = false;
+
+    taskENTER_CRITICAL(&wirelessStaLock);
+
     if (wireless_sta[index].reserved)
     {
         memcpy(macAddress, wireless_sta[index].mac, 6);
@@ -375,10 +392,12 @@ bool Network_Interface_Get_Station(uint16_t index, uint8_t *macAddress, uint8_t 
         *phyModes = wireless_sta[index].phy_11b | (wireless_sta[index].phy_11g << 1) |
                     (wireless_sta[index].phy_11n << 2) | (wireless_sta[index].phy_lr << 3);
 
-        return true;
+        found = true;
     }
 
-    return false;
+    taskEXIT_CRITICAL(&wirelessStaLock);
+
+    return found;
 }
 
 //
