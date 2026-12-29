@@ -7,8 +7,6 @@
 #include "sys_net_native.h"
 
 #if defined(CONFIG_SOC_WIFI_SUPPORTED) || defined(CONFIG_SOC_WIRELESS_HOST_SUPPORTED)
-#include <esp_wifi_types.h>
-
 struct ConnectedStation
 {
     uint8_t mac[6];
@@ -183,11 +181,12 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     CLR_RT_HeapBlock *apStation;
     CLR_RT_HeapBlock *hbObj;
 
-    ConnectedStation stations[ESP_WIFI_MAX_CONN_NUM];
+    const int maxStations = Network_Interface_Max_Stations();
+    ConnectedStation *stations = NULL;
     uint16_t stationCount = 0;
 
     // the cache is otherwise updated only when a station joins or leaves
-    Network_Interface_update_Stations();
+    Network_Interface_Update_Stations();
 
     CLR_RT_HeapBlock &top = stack.PushValue();
 
@@ -197,9 +196,12 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
     // find <WirelessAPStation> type, don't bother checking the result as it exists for sure
     g_CLR_RT_TypeSystem.FindTypeDef("WirelessAPStation", "System.Net.NetworkInformation", apStationTypeDef);
 
+    stations = (ConnectedStation *)platform_malloc(maxStations * sizeof(ConnectedStation));
+    CHECK_ALLOCATION(stations);
+
     // Stations can join or leave at any time, so read them only once:
     // the array has to be sized and filled from the same data
-    for (int x = 0; x < ESP_WIFI_MAX_CONN_NUM; x++)
+    for (int x = 0; x < maxStations; x++)
     {
         if (index != 0 && x != index)
         {
@@ -228,10 +230,11 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
         // dereference the object in order to reach its fields
         hbObj = apStation->Dereference();
 
-        NANOCLR_CHECK_HRESULT(CLR_RT_HeapBlock_Array::CreateInstance(
-            hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress],
-            6,
-            g_CLR_RT_WellKnownTypes.m_UInt8));
+        NANOCLR_CHECK_HRESULT(
+            CLR_RT_HeapBlock_Array::CreateInstance(
+                hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress],
+                6,
+                g_CLR_RT_WellKnownTypes.m_UInt8));
         memcpy(
             hbObj[Library_sys_net_native_System_Net_NetworkInformation_WirelessAPStation::FIELD___macAddress]
                 .DereferenceArray()
@@ -252,7 +255,14 @@ HRESULT Library_sys_net_native_System_Net_NetworkInformation_WirelessAPConfigura
         apStation++;
     }
 
-    NANOCLR_NOCLEANUP();
+    NANOCLR_CLEANUP();
+
+    if (stations != NULL)
+    {
+        platform_free(stations);
+    }
+
+    NANOCLR_CLEANUP_END();
 #else
     NANOCLR_HEADER();
 

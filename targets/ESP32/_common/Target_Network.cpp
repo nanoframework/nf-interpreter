@@ -308,7 +308,7 @@ static portMUX_TYPE wirelessStaLock = portMUX_INITIALIZER_UNLOCKED;
 //
 //	Update save stations with rssi
 //
-void Network_Interface_update_Stations()
+void Network_Interface_Update_Stations()
 {
     esp_err_t ec;
     wifi_sta_list_t stations;
@@ -352,7 +352,7 @@ void Network_Interface_Add_Station(uint16_t index, uint8_t *macAddress)
         wireless_sta[index].reserved = 1;
         taskEXIT_CRITICAL(&wirelessStaLock);
 
-        Network_Interface_update_Stations();
+        Network_Interface_Update_Stations();
     }
 }
 
@@ -366,8 +366,14 @@ void Network_Interface_Remove_Station(uint16_t index)
         wireless_sta[index].reserved = 0;
         taskEXIT_CRITICAL(&wirelessStaLock);
 
-        Network_Interface_update_Stations();
+        Network_Interface_Update_Stations();
     }
+}
+
+// Return the maximum number of stations
+int Network_Interface_Max_Stations()
+{
+    return ESP_WIFI_MAX_CONN_NUM;
 }
 
 //
