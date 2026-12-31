@@ -17,6 +17,7 @@ extern "C"
     extern int32_t lfs_outputBufferSize;
 }
 
+static bool HasFilesOfOtherThreads(lfs_t *fs);
 static int32_t RemoveAllFiles(lfs_t *fs, const char *path);
 static int NormalizePath(const char *path, char *buffer, size_t bufferSize);
 
@@ -73,24 +74,40 @@ HRESULT LITTLEFS_FS_Driver::Format(const VOLUME_ID *volume, const char *volumeLa
 {
     NANOCLR_HEADER();
 
+    lfs_t *fsDrive;
+    bool isInUse;
+    int32_t result = LFS_ERR_OK;
+
     (void)volumeLabel;
     (void)parameters;
 
-    LITTLEFS_FileHandle *fileHandle = NULL;
-    uint8_t *index = NULL;
+    // the volume ID is the index of the littlefs instance
+    // don't get the instance here: it's not available when the volume isn't mounted and formatting has to work then too
+    int32_t index = (int32_t)volume->volumeId;
 
-    // get littlefs instance
-    fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
-
-    if (!fileHandle->fs)
+    if (index < 0 || index >= hal_lfs_get_instances_count())
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
 
-    // get index of the partition
-    index = (uint8_t *)fileHandle->fs->cfg->context;
+    // no other thread can use the volume until it's mounted again
+    hal_lfs_acquire(index);
 
-    hal_lfs_mount_partition(*index, true);
+    // there is no instance and there are no open files when the volume isn't mounted
+    fsDrive = hal_lfs_get_fs_from_index(index);
+    isInUse = fsDrive && HasFilesOfOtherThreads(fsDrive);
+
+    if (!isInUse)
+    {
+        result = hal_lfs_mount_partition(index, true);
+    }
+
+    hal_lfs_release(index);
+
+    if (isInUse || result != LFS_ERR_OK)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
+    }
 
     NANOCLR_NOCLEANUP();
 }
@@ -100,21 +117,21 @@ HRESULT LITTLEFS_FS_Driver::GetSizeInfo(const VOLUME_ID *volume, int64_t *totalS
     NANOCLR_HEADER();
 
     lfs_ssize_t allocBlocks;
-    LITTLEFS_FileHandle *fileHandle = NULL;
+    lfs_t *fsDrive = NULL;
 
     // get littlefs instance
-    fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
+    fsDrive = hal_lfs_get_fs_from_index(volume->volumeId);
 
-    if (!fileHandle->fs)
+    if (!fsDrive)
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
 
     // compute the total size
-    *totalSize = (int64_t)(fileHandle->fs->cfg->block_size * fileHandle->fs->cfg->block_count);
+    *totalSize = (int64_t)(fsDrive->cfg->block_size * fsDrive->cfg->block_count);
 
     // get the littlefs info
-    allocBlocks = lfs_fs_size(fileHandle->fs);
+    allocBlocks = lfs_fs_size(fsDrive);
 
     if (allocBlocks < 0)
     {
@@ -122,7 +139,7 @@ HRESULT LITTLEFS_FS_Driver::GetSizeInfo(const VOLUME_ID *volume, int64_t *totalS
     }
 
     // compute the total free space
-    *totalFreeSpace = (int64_t)(*totalSize - (allocBlocks * fileHandle->fs->cfg->block_size));
+    *totalFreeSpace = (int64_t)(*totalSize - (allocBlocks * fsDrive->cfg->block_size));
 
     NANOCLR_NOCLEANUP();
 }
@@ -145,22 +162,14 @@ HRESULT LITTLEFS_FS_Driver::FlushAll(const VOLUME_ID *volume)
 HRESULT LITTLEFS_FS_Driver::GetVolumeLabel(const VOLUME_ID *volume, char *volumeLabel, int32_t volumeLabelLen)
 {
     (void)volume;
-    (void)volumeLabel;
-    (void)volumeLabelLen;
 
-    // FAT_LogicDisk *logicDisk = FAT_MemoryManager::GetLogicDisk(volume);
+    // littlefs doesn't have volume labels
+    if (volumeLabel && volumeLabelLen > 0)
+    {
+        *volumeLabel = '\0';
+    }
 
-    // if (logicDisk)
-    // {
-    //     if (volumeLabelLen < FAT_Directory::DIR_Name__size)
-    //     {
-    //         return CLR_E_BUFFER_TOO_SMALL;
-    //     }
-
-    //     return logicDisk->GetDiskVolLab(volumeLabel);
-    // }
-    ASSERT(FALSE);
-    return CLR_E_INVALID_DRIVER;
+    return S_OK;
 }
 
 //--//
@@ -189,6 +198,8 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
     }
 
     memset(fileHandle, 0, sizeof(LITTLEFS_FileHandle));
+
+    fileHandle->owner = chThdGetSelfX();
 
     // get littlefs instance
     fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
@@ -1075,28 +1086,28 @@ HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bo
             return CLR_E_FILE_NOT_FOUND;
         }
 
-    remove_entry:
-        // remove the directory
+        // remove the file or directory
         result = lfs_remove(fsDrive, normalizedPath);
 
-        if (result == LFS_ERR_NOTEMPTY)
+        if (result == LFS_ERR_NOTEMPTY && !recursive)
         {
-            if (!recursive)
-            {
-                // directory is not empty and we are not in recursive mode
-                return CLR_E_DIRECTORY_NOT_EMPTY;
-            }
-
-            // recursivelly delete all files and subdirectories
-            result = RemoveAllFiles(fsDrive, normalizedPath);
-            if (result != LFS_ERR_OK)
-            {
-                return CLR_E_FILE_IO;
-            }
-
-            goto remove_entry;
+            // directory is not empty and we are not in recursive mode
+            return CLR_E_DIRECTORY_NOT_EMPTY;
         }
-        else if (result != LFS_ERR_OK)
+
+        // recursively delete all files and subdirectories
+        // once is enough, unless another thread adds files at the same time
+        for (int attempts = 3; result == LFS_ERR_NOTEMPTY && attempts > 0; attempts--)
+        {
+            result = RemoveAllFiles(fsDrive, normalizedPath);
+
+            if (result == LFS_ERR_OK)
+            {
+                result = lfs_remove(fsDrive, normalizedPath);
+            }
+        }
+
+        if (result != LFS_ERR_OK)
         {
             return CLR_E_FILE_IO;
         }
@@ -1107,14 +1118,40 @@ HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bo
     return CLR_E_INVALID_DRIVER;
 }
 
+// Checks for files opened by another thread, like the one executing the storage operations requested by the PC.
+// The files of the calling thread don't count. DriveInfo.Format() closes the files of the application first, and a file
+// left open before a restart of the CLR can't be closed anymore.
+// Open directories don't matter either. They are only used by calls from managed code, which run in the thread that
+// formats and close them before returning.
+static bool HasFilesOfOtherThreads(lfs_t *fs)
+{
+    for (lfs_t::lfs_mlist *entry = fs->mlist; entry != NULL; entry = entry->next)
+    {
+        if (entry->type == LFS_TYPE_REG)
+        {
+            // littlefs keeps a list of the lfs_file_t, which are part of our file handles
+            LITTLEFS_FileHandle *fileHandle =
+                (LITTLEFS_FileHandle *)((uint8_t *)entry - offsetof(LITTLEFS_FileHandle, file));
+
+            if (fileHandle->owner != chThdGetSelfX())
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
 {
     lfs_dir dir;
     lfs_info info;
     int32_t result;
+    int32_t closeResult;
     char buffer[FS_MAX_PATH_LENGTH];
-    char *bufferP = buffer;
-    size_t bufferSize = FS_MAX_PATH_LENGTH;
+    size_t pathLength = hal_strlen_s(path);
+    size_t nameLength;
 
     // open the directory
     result = lfs_dir_open(fs, &dir, path);
@@ -1124,20 +1161,28 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
     }
 
     // read the directory
-    while (lfs_dir_read(fs, &dir, &info) > LFS_ERR_OK)
+    while ((result = lfs_dir_read(fs, &dir, &info)) > LFS_ERR_OK)
     {
-        // skip the '.' and '..' entries
-        if (info.name[0] == '.')
+        // skip the '.' and '..' entries, but not other names starting with a dot
+        if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0)
         {
             continue;
         }
 
-        // reset and prepare the buffer
-        memset(buffer, 0, FS_MAX_PATH_LENGTH);
-        bufferP = buffer;
+        nameLength = hal_strlen_s(info.name);
+
+        // check for the separator and the terminator too
+        if (pathLength + nameLength + 2 > sizeof(buffer))
+        {
+            // never go on with a truncated path, it can be the path of something else
+            result = LFS_ERR_NAMETOOLONG;
+            break;
+        }
 
         // join filename with the path
-        CLR_SafeSprintf(bufferP, bufferSize, "%s/%s", path, info.name);
+        memcpy(buffer, path, pathLength);
+        buffer[pathLength] = '/';
+        memcpy(&buffer[pathLength + 1], info.name, nameLength + 1);
 
         // check if this is a directory
         if (info.type == LFS_TYPE_DIR)
@@ -1147,7 +1192,7 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
 
             if (result != LFS_ERR_OK)
             {
-                return result;
+                break;
             }
         }
 
@@ -1155,12 +1200,14 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
         result = lfs_remove(fs, buffer);
         if (result != LFS_ERR_OK)
         {
-            return result;
+            break;
         }
     }
 
-    // close the directory
-    return lfs_dir_close(fs, &dir);
+    // close the directory, also after an error because littlefs keeps a reference to it until then
+    closeResult = lfs_dir_close(fs, &dir);
+
+    return result != LFS_ERR_OK ? result : closeResult;
 }
 
 // normalize path by:

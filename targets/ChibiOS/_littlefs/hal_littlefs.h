@@ -33,6 +33,8 @@ extern "C"
 
     int hal_lfs_lock(const struct lfs_config *c);
     int hal_lfs_unlock(const struct lfs_config *c);
+    void hal_lfs_acquire(int32_t index);
+    void hal_lfs_release(int32_t index);
 
     void hal_lfs_mount();
     int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat);
