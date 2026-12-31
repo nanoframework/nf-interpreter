@@ -1010,28 +1010,29 @@ HRESULT FATFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bool 
         return CLR_E_FILE_NOT_FOUND;
     }
 
-remove_entry:
-    // remove the directory
+    // remove the file or directory
     result = f_rmdir(normalizedPath);
 
-    if (result == FR_DENIED)
+    if (result == FR_DENIED && !recursive)
     {
-        if (!recursive)
-        {
-            // directory is not empty and we are not in recursive mode
-            return CLR_E_DIRECTORY_NOT_EMPTY;
-        }
-
-        // recursivelly delete all files and subdirectories
-        result = RemoveAllFiles(normalizedPath);
-        if (result != FR_OK)
-        {
-            return CLR_E_FILE_IO;
-        }
-
-        goto remove_entry;
+        // directory is not empty and we are not in recursive mode
+        return CLR_E_DIRECTORY_NOT_EMPTY;
     }
-    else if (result != FR_OK)
+
+    // recursively delete all files and subdirectories
+    // once is enough, unless another thread adds files at the same time
+    // FatFs also denies the removal of read-only files and directories, that can never succeed
+    for (int attempts = 3; result == FR_DENIED && attempts > 0; attempts--)
+    {
+        result = RemoveAllFiles(normalizedPath);
+
+        if (result == FR_OK)
+        {
+            result = f_rmdir(normalizedPath);
+        }
+    }
+
+    if (result != FR_OK)
     {
         return CLR_E_FILE_IO;
     }
@@ -1056,8 +1057,8 @@ static int32_t RemoveAllFiles(const char *path)
         return result;
     }
 
-    // read the directory
-    while (!(f_readdir(&dir, &info) == FR_OK && info.fname[0] == 0))
+    // read the directory, an empty name marks the end
+    while ((result = f_readdir(&dir, &info)) == FR_OK && info.fname[0] != 0)
     {
         nameLength = hal_strlen_s(info.fname);
 
