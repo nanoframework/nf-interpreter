@@ -243,16 +243,14 @@ void sys_arch_unprotect(sys_prot_t pval)
 
 u32_t sys_now(void)
 {
+    // lwIP relies on this value wrapping around at 32 bits
+    // the system time can't be used here: with tick rates above 1kHz it wraps before the milliseconds do, making the
+    // value jump back and stalling all lwIP timers. The time stamp has 64 bits, so it doesn't wrap.
+    syssts_t sts = chSysGetStatusAndLockX();
+    systimestamp_t stamp = chVTGetTimeStampI();
+    chSysRestoreStatusX(sts);
 
-#if OSAL_ST_FREQUENCY == 1000
-    return (u32_t)chVTGetSystemTimeX();
-#elif (OSAL_ST_FREQUENCY / 1000) >= 1 && (OSAL_ST_FREQUENCY % 1000) == 0
-    return ((u32_t)chVTGetSystemTimeX() - 1) / (OSAL_ST_FREQUENCY / 1000) + 1;
-#elif (1000 / OSAL_ST_FREQUENCY) >= 1 && (1000 % OSAL_ST_FREQUENCY) == 0
-    return ((u32_t)chVTGetSystemTimeX() - 1) * (1000 / OSAL_ST_FREQUENCY) + 1;
-#else
-    return (u32_t)(((u64_t)(chVTGetSystemTimeX() - 1) * 1000) / OSAL_ST_FREQUENCY) + 1;
-#endif
+    return (u32_t)((stamp * 1000) / OSAL_ST_FREQUENCY);
 }
 
 err_t sys_mbox_trypost_fromisr(sys_mbox_t *mbox, void *msg)
