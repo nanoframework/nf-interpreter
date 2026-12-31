@@ -57,7 +57,8 @@ NF_PAL_SPI SPI0_PAL;
 NF_PAL_SPI SPI1_PAL;
 #endif
 
-#define RP_SPI_PERI_CLK 125000000
+// clk_peri feeds the SPI blocks, its rate differs between RP2040 and RP2350
+#define RP_SPI_PERI_CLK RP_PERI_CLK
 
 // Tidy up after completing tranfer
 // CAUTION: has to be called from thread context, never from an ISR!
@@ -184,49 +185,40 @@ static void SpiCallback(SPIDriver *spip)
     NATIVE_INTERRUPT_END
 };
 
+// SCK rate is clk_peri / (CPSDVSR * (1 + SCR)), with CPSDVSR an even value from 2 to 254 and SCR from 0 to 255.
+// Uses the smallest prescaler that can reach the requested rate, as it gives the finest steps. The resulting rate is
+// never above the requested one, except for requests below the slowest possible rate, which get that rate.
 static void ComputeBaudRate(int32_t requestedFrequency, int32_t &actualFrequency, uint32_t &sspcpsr, uint32_t &sspcr0)
 {
-    if (requestedFrequency <= 0 || requestedFrequency > RP_SPI_PERI_CLK / 2)
+    const uint32_t periClock = RP_SPI_PERI_CLK;
+    uint32_t frequency = (uint32_t)requestedFrequency;
+
+    if (requestedFrequency <= 0 || frequency > periClock / 2)
     {
-        requestedFrequency = RP_SPI_PERI_CLK / 2;
+        frequency = periClock / 2;
     }
 
-    uint32_t bestCpsdvsr = 2;
-    uint32_t bestScr = 0;
-    int32_t bestFreq = RP_SPI_PERI_CLK / 2;
+    // slowest rate, used when the requested one is out of reach
+    uint32_t cpsdvsr = 254;
+    uint32_t divider = 256;
 
-    for (uint32_t cpsdvsr = 2; cpsdvsr <= 254; cpsdvsr += 2)
+    for (uint32_t prescaler = 2; prescaler <= 254; prescaler += 2)
     {
-        uint32_t scr = (RP_SPI_PERI_CLK / (cpsdvsr * requestedFrequency)) - 1;
-        if (scr > 255)
-        {
-            scr = 255;
-        }
+        // round up both divisions, so the resulting rate never exceeds the requested one
+        uint32_t prescaledClock = (periClock + prescaler - 1) / prescaler;
+        uint32_t candidate = (prescaledClock + frequency - 1) / frequency;
 
-        int32_t freq = RP_SPI_PERI_CLK / (cpsdvsr * (1 + scr));
-
-        if (freq <= requestedFrequency && freq > bestFreq)
+        if (candidate <= 256)
         {
-            bestFreq = freq;
-            bestCpsdvsr = cpsdvsr;
-            bestScr = scr;
-        }
-        else if (bestFreq > requestedFrequency && freq <= requestedFrequency)
-        {
-            bestFreq = freq;
-            bestCpsdvsr = cpsdvsr;
-            bestScr = scr;
-        }
-
-        if (freq <= requestedFrequency)
-        {
+            cpsdvsr = prescaler;
+            divider = candidate;
             break;
         }
     }
 
-    actualFrequency = bestFreq;
-    sspcpsr = bestCpsdvsr;
-    sspcr0 = (bestScr << 8);
+    actualFrequency = (int32_t)(periClock / (cpsdvsr * divider));
+    sspcpsr = cpsdvsr;
+    sspcr0 = ((divider - 1) << 8);
 }
 
 NF_PAL_SPI *GetNfPalfromBusIndex(uint8_t busIndex)
