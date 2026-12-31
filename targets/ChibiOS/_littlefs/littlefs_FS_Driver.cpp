@@ -17,6 +17,7 @@ extern "C"
     extern int32_t lfs_outputBufferSize;
 }
 
+static bool HasFilesOfOtherThreads(lfs_t *fs);
 static int32_t RemoveAllFiles(lfs_t *fs, const char *path);
 static int NormalizePath(const char *path, char *buffer, size_t bufferSize);
 
@@ -73,6 +74,10 @@ HRESULT LITTLEFS_FS_Driver::Format(const VOLUME_ID *volume, const char *volumeLa
 {
     NANOCLR_HEADER();
 
+    lfs_t *fsDrive;
+    bool isInUse;
+    int32_t result = LFS_ERR_OK;
+
     (void)volumeLabel;
     (void)parameters;
 
@@ -85,7 +90,21 @@ HRESULT LITTLEFS_FS_Driver::Format(const VOLUME_ID *volume, const char *volumeLa
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
 
-    if (hal_lfs_mount_partition(index, true) != LFS_ERR_OK)
+    // no other thread can use the volume until it's mounted again
+    hal_lfs_acquire(index);
+
+    // there is no instance and there are no open files when the volume isn't mounted
+    fsDrive = hal_lfs_get_fs_from_index(index);
+    isInUse = fsDrive && HasFilesOfOtherThreads(fsDrive);
+
+    if (!isInUse)
+    {
+        result = hal_lfs_mount_partition(index, true);
+    }
+
+    hal_lfs_release(index);
+
+    if (isInUse || result != LFS_ERR_OK)
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
@@ -179,6 +198,8 @@ HRESULT LITTLEFS_FS_Driver::Open(const VOLUME_ID *volume, const char *path, uint
     }
 
     memset(fileHandle, 0, sizeof(LITTLEFS_FileHandle));
+
+    fileHandle->owner = chThdGetSelfX();
 
     // get littlefs instance
     fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
@@ -1097,6 +1118,31 @@ HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bo
     return CLR_E_INVALID_DRIVER;
 }
 
+// Checks for files opened by another thread, like the one executing the storage operations requested by the PC.
+// The files of the calling thread don't count. DriveInfo.Format() closes the files of the application first, and a file
+// left open before a restart of the CLR can't be closed anymore.
+// Open directories don't matter either. They are only used by calls from managed code, which run in the thread that
+// formats and close them before returning.
+static bool HasFilesOfOtherThreads(lfs_t *fs)
+{
+    for (lfs_t::lfs_mlist *entry = fs->mlist; entry != NULL; entry = entry->next)
+    {
+        if (entry->type == LFS_TYPE_REG)
+        {
+            // littlefs keeps a list of the lfs_file_t, which are part of our file handles
+            LITTLEFS_FileHandle *fileHandle =
+                (LITTLEFS_FileHandle *)((uint8_t *)entry - offsetof(LITTLEFS_FileHandle, file));
+
+            if (fileHandle->owner != chThdGetSelfX())
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
 {
     lfs_dir dir;
@@ -1137,6 +1183,8 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
 
             if (result != LFS_ERR_OK)
             {
+                // littlefs keeps a reference to the directory until it's closed
+                lfs_dir_close(fs, &dir);
                 return result;
             }
         }
@@ -1145,6 +1193,7 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
         result = lfs_remove(fs, buffer);
         if (result != LFS_ERR_OK)
         {
+            lfs_dir_close(fs, &dir);
             return result;
         }
     }

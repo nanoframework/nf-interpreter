@@ -10,6 +10,8 @@ static lfs_t lfs[LITTLEFS_INSTANCES_COUNT];
 static struct lfs_config lfsConfig[LITTLEFS_INSTANCES_COUNT];
 static int8_t lfsInstanceIndex[LITTLEFS_INSTANCES_COUNT];
 static bool lfsIsMounted[LITTLEFS_INSTANCES_COUNT];
+// thread that has acquired the instance, NULL if there is none
+static thread_t *lfsOwner[LITTLEFS_INSTANCES_COUNT];
 
 void *hal_lfs_getReadHandler(int32_t index)
 {
@@ -237,6 +239,7 @@ void hal_lfs_config()
     memset(&lfsConfig, 0, sizeof(lfsConfig));
     memset(&lfs_mutex, 0, sizeof(lfs_mutex));
     memset(&lfsIsMounted, 0, sizeof(lfsIsMounted));
+    memset(&lfsOwner, 0, sizeof(lfsOwner));
 
     // low level hardware and drivers initializations
     target_lfs_init();
@@ -302,13 +305,15 @@ void hal_lfs_erase_chip(int32_t index)
 
 void hal_lfs_mount()
 {
-    hal_lfs_mount_partition(0, false);
-
-#if LITTLEFS_INSTANCES_COUNT > 1
-    hal_lfs_mount_partition(1, false);
-#endif
+    for (int i = 0; i < LITTLEFS_INSTANCES_COUNT; i++)
+    {
+        hal_lfs_acquire(i);
+        hal_lfs_mount_partition(i, false);
+        hal_lfs_release(i);
+    }
 }
 
+// the caller has to acquire the instance before calling this
 int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat)
 {
     int32_t operationResult = LFS_ERR_OK;
@@ -316,7 +321,7 @@ int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat)
     if (lfsIsMounted[index])
     {
         // release the resources of the current mount
-        // clear the flag first, so no other thread gets the instance while its buffers are being released
+        // clear the flag first, so other threads get an error right away instead of waiting for the instance
         lfsIsMounted[index] = false;
         lfs_unmount(&lfs[index]);
     }
@@ -492,19 +497,51 @@ int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat)
     return operationResult;
 }
 
+// Keeps other threads out of an instance for more than one littlefs call.
+// The littlefs functions can still be called by the thread that has acquired it.
+void hal_lfs_acquire(int32_t index)
+{
+    chMtxLock(&lfs_mutex[index]);
+    lfsOwner[index] = chThdGetSelfX();
+}
+
+void hal_lfs_release(int32_t index)
+{
+    lfsOwner[index] = NULL;
+    chMtxUnlock(&lfs_mutex[index]);
+}
+
 int hal_lfs_lock(const struct lfs_config *c)
 {
     uint8_t *index = (uint8_t *)c->context;
+
+    if (lfsOwner[*index] == chThdGetSelfX())
+    {
+        // already locked by hal_lfs_acquire()
+        return 0;
+    }
+
     chMtxLock(&lfs_mutex[*index]);
 
-    // nothing interesting to return...
+    if (!lfsIsMounted[*index])
+    {
+        // the instance was unmounted while waiting for the lock, its buffers are gone
+        chMtxUnlock(&lfs_mutex[*index]);
+
+        return LFS_ERR_IO;
+    }
+
     return 0;
 }
 
 int hal_lfs_unlock(const struct lfs_config *c)
 {
     uint8_t *index = (uint8_t *)c->context;
-    chMtxUnlock(&lfs_mutex[*index]);
+
+    if (lfsOwner[*index] != chThdGetSelfX())
+    {
+        chMtxUnlock(&lfs_mutex[*index]);
+    }
 
     // nothing interesting to return...
     return 0;

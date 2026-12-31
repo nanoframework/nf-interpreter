@@ -20,6 +20,8 @@ extern "C"
     struct LITTLEFS_FileHandle
     {
         lfs_t *fs;
+        // thread that opened the file
+        thread_t *owner;
         lfs_file_t file;
         struct lfs_attr attr;
         struct lfs_file_config fileConfig;
