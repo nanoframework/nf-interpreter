@@ -1086,28 +1086,28 @@ HRESULT LITTLEFS_FS_Driver::Delete(const VOLUME_ID *volume, const char *path, bo
             return CLR_E_FILE_NOT_FOUND;
         }
 
-    remove_entry:
-        // remove the directory
+        // remove the file or directory
         result = lfs_remove(fsDrive, normalizedPath);
 
-        if (result == LFS_ERR_NOTEMPTY)
+        if (result == LFS_ERR_NOTEMPTY && !recursive)
         {
-            if (!recursive)
-            {
-                // directory is not empty and we are not in recursive mode
-                return CLR_E_DIRECTORY_NOT_EMPTY;
-            }
-
-            // recursivelly delete all files and subdirectories
-            result = RemoveAllFiles(fsDrive, normalizedPath);
-            if (result != LFS_ERR_OK)
-            {
-                return CLR_E_FILE_IO;
-            }
-
-            goto remove_entry;
+            // directory is not empty and we are not in recursive mode
+            return CLR_E_DIRECTORY_NOT_EMPTY;
         }
-        else if (result != LFS_ERR_OK)
+
+        // recursively delete all files and subdirectories
+        // once is enough, unless another thread adds files at the same time
+        for (int attempts = 3; result == LFS_ERR_NOTEMPTY && attempts > 0; attempts--)
+        {
+            result = RemoveAllFiles(fsDrive, normalizedPath);
+
+            if (result == LFS_ERR_OK)
+            {
+                result = lfs_remove(fsDrive, normalizedPath);
+            }
+        }
+
+        if (result != LFS_ERR_OK)
         {
             return CLR_E_FILE_IO;
         }
@@ -1148,9 +1148,10 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
     lfs_dir dir;
     lfs_info info;
     int32_t result;
+    int32_t closeResult;
     char buffer[FS_MAX_PATH_LENGTH];
-    char *bufferP = buffer;
-    size_t bufferSize = FS_MAX_PATH_LENGTH;
+    size_t pathLength = hal_strlen_s(path);
+    size_t nameLength;
 
     // open the directory
     result = lfs_dir_open(fs, &dir, path);
@@ -1160,20 +1161,28 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
     }
 
     // read the directory
-    while (lfs_dir_read(fs, &dir, &info) > LFS_ERR_OK)
+    while ((result = lfs_dir_read(fs, &dir, &info)) > LFS_ERR_OK)
     {
-        // skip the '.' and '..' entries
-        if (info.name[0] == '.')
+        // skip the '.' and '..' entries, but not other names starting with a dot
+        if (strcmp(info.name, ".") == 0 || strcmp(info.name, "..") == 0)
         {
             continue;
         }
 
-        // reset and prepare the buffer
-        memset(buffer, 0, FS_MAX_PATH_LENGTH);
-        bufferP = buffer;
+        nameLength = hal_strlen_s(info.name);
+
+        // check for the separator and the terminator too
+        if (pathLength + nameLength + 2 > sizeof(buffer))
+        {
+            // never go on with a truncated path, it can be the path of something else
+            result = LFS_ERR_NAMETOOLONG;
+            break;
+        }
 
         // join filename with the path
-        CLR_SafeSprintf(bufferP, bufferSize, "%s/%s", path, info.name);
+        memcpy(buffer, path, pathLength);
+        buffer[pathLength] = '/';
+        memcpy(&buffer[pathLength + 1], info.name, nameLength + 1);
 
         // check if this is a directory
         if (info.type == LFS_TYPE_DIR)
@@ -1183,9 +1192,7 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
 
             if (result != LFS_ERR_OK)
             {
-                // littlefs keeps a reference to the directory until it's closed
-                lfs_dir_close(fs, &dir);
-                return result;
+                break;
             }
         }
 
@@ -1193,13 +1200,14 @@ static int32_t RemoveAllFiles(lfs_t *fs, const char *path)
         result = lfs_remove(fs, buffer);
         if (result != LFS_ERR_OK)
         {
-            lfs_dir_close(fs, &dir);
-            return result;
+            break;
         }
     }
 
-    // close the directory
-    return lfs_dir_close(fs, &dir);
+    // close the directory, also after an error because littlefs keeps a reference to it until then
+    closeResult = lfs_dir_close(fs, &dir);
+
+    return result != LFS_ERR_OK ? result : closeResult;
 }
 
 // normalize path by:
