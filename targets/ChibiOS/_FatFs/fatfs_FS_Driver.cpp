@@ -1044,9 +1044,10 @@ static int32_t RemoveAllFiles(const char *path)
     DIR dir;
     FILINFO info;
     int32_t result;
+    int32_t closeResult;
     char buffer[FS_MAX_PATH_LENGTH];
-    char *bufferP = buffer;
-    size_t bufferSize = FS_MAX_PATH_LENGTH;
+    size_t pathLength = hal_strlen_s(path);
+    size_t nameLength;
 
     // open the directory
     result = f_opendir(&dir, path);
@@ -1058,12 +1059,20 @@ static int32_t RemoveAllFiles(const char *path)
     // read the directory
     while (!(f_readdir(&dir, &info) == FR_OK && info.fname[0] == 0))
     {
-        // reset and prepare the buffer
-        memset(buffer, 0, FS_MAX_PATH_LENGTH);
-        bufferP = buffer;
+        nameLength = hal_strlen_s(info.fname);
+
+        // check for the separator and the terminator too
+        if (pathLength + nameLength + 2 > sizeof(buffer))
+        {
+            // never go on with a truncated path, it can be the path of something else
+            result = FR_INVALID_NAME;
+            break;
+        }
 
         // join filename with the path
-        CLR_SafeSprintf(bufferP, bufferSize, "%s/%s", path, info.fname);
+        memcpy(buffer, path, pathLength);
+        buffer[pathLength] = '/';
+        memcpy(&buffer[pathLength + 1], info.fname, nameLength + 1);
 
         // check if this is a directory
         if (info.fattrib & AM_DIR)
@@ -1073,7 +1082,7 @@ static int32_t RemoveAllFiles(const char *path)
 
             if (result != FR_OK)
             {
-                return result;
+                break;
             }
         }
 
@@ -1081,12 +1090,14 @@ static int32_t RemoveAllFiles(const char *path)
         result = f_rmdir(buffer);
         if (result != FR_OK)
         {
-            return result;
+            break;
         }
     }
 
-    // close the directory
-    return f_closedir(&dir);
+    // close the directory, also after an error
+    closeResult = f_closedir(&dir);
+
+    return result != FR_OK ? result : closeResult;
 }
 
 // normalize path by:
