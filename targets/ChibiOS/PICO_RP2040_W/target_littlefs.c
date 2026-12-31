@@ -137,7 +137,7 @@ bool hal_lfs_erase_chip_0()
             return false;
         }
 
-        uint32_t wait_time;
+        uint32_t wait_time = 0;
         do
         {
             err = flashQueryErase(&EFLD1, &wait_time);
