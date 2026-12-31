@@ -9,6 +9,7 @@ static mutex_t lfs_mutex[LITTLEFS_INSTANCES_COUNT];
 static lfs_t lfs[LITTLEFS_INSTANCES_COUNT];
 static struct lfs_config lfsConfig[LITTLEFS_INSTANCES_COUNT];
 static int8_t lfsInstanceIndex[LITTLEFS_INSTANCES_COUNT];
+static bool lfsIsMounted[LITTLEFS_INSTANCES_COUNT];
 
 void *hal_lfs_getReadHandler(int32_t index)
 {
@@ -235,6 +236,7 @@ void hal_lfs_config()
     memset(&lfs, 0, sizeof(lfs));
     memset(&lfsConfig, 0, sizeof(lfsConfig));
     memset(&lfs_mutex, 0, sizeof(lfs_mutex));
+    memset(&lfsIsMounted, 0, sizeof(lfsIsMounted));
 
     // low level hardware and drivers initializations
     target_lfs_init();
@@ -309,12 +311,29 @@ void hal_lfs_mount()
 
 int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat)
 {
-    int32_t operationResult = 0;
+    int32_t operationResult = LFS_ERR_OK;
 
-    // mount the file system
-    operationResult = lfs_mount(&lfs[index], &lfsConfig[index]);
+    if (lfsIsMounted[index])
+    {
+        // release the resources of the current mount
+        // clear the flag first, so no other thread gets the instance while its buffers are being released
+        lfsIsMounted[index] = false;
+        lfs_unmount(&lfs[index]);
+    }
 
-    if (operationResult != 0)
+    if (forceFormat)
+    {
+        // no need to wipe out the chip, littlefs erases each block before using it
+        operationResult = lfs_format(&lfs[index], &lfsConfig[index]);
+    }
+
+    if (operationResult == LFS_ERR_OK)
+    {
+        // mount the file system
+        operationResult = lfs_mount(&lfs[index], &lfsConfig[index]);
+    }
+
+    if (operationResult != LFS_ERR_OK)
     {
         // looks like littlefs is not formated (occuring at 1st boot)
 
@@ -324,14 +343,20 @@ int32_t hal_lfs_mount_partition(int32_t index, bool forceFormat)
             hal_lfs_erase_chip(index);
         }
 
-        lfs_format(&lfs[index], &lfsConfig[index]);
+        operationResult = lfs_format(&lfs[index], &lfsConfig[index]);
 
-        // mount the file system again
-        operationResult = lfs_mount(&lfs[index], &lfsConfig[index]);
+        if (operationResult == LFS_ERR_OK)
+        {
+            // mount the file system again
+            operationResult = lfs_mount(&lfs[index], &lfsConfig[index]);
+        }
     }
 
+    lfsIsMounted[index] = (operationResult == LFS_ERR_OK);
+
 #if !defined(BUILD_RTM)
-    ASSERT(operationResult == LFS_ERR_OK);
+    // a failed format is reported to the caller
+    ASSERT(forceFormat || operationResult == LFS_ERR_OK);
 #endif
 
     // ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -524,7 +549,8 @@ int hal_lfs_sync(const struct lfs_config *c)
 
 lfs_t *hal_lfs_get_fs_from_index(int32_t index)
 {
-    if (index >= LITTLEFS_INSTANCES_COUNT)
+    // an instance that isn't mounted can't be used
+    if (index < 0 || index >= LITTLEFS_INSTANCES_COUNT || !lfsIsMounted[index])
     {
         return NULL;
     }

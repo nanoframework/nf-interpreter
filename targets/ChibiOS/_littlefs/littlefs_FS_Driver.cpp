@@ -76,21 +76,19 @@ HRESULT LITTLEFS_FS_Driver::Format(const VOLUME_ID *volume, const char *volumeLa
     (void)volumeLabel;
     (void)parameters;
 
-    LITTLEFS_FileHandle *fileHandle = NULL;
-    uint8_t *index = NULL;
+    // the volume ID is the index of the littlefs instance
+    // don't get the instance here: it's not available when the volume isn't mounted and formatting has to work then too
+    int32_t index = (int32_t)volume->volumeId;
 
-    // get littlefs instance
-    fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
-
-    if (!fileHandle->fs)
+    if (index < 0 || index >= hal_lfs_get_instances_count())
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
 
-    // get index of the partition
-    index = (uint8_t *)fileHandle->fs->cfg->context;
-
-    hal_lfs_mount_partition(*index, true);
+    if (hal_lfs_mount_partition(index, true) != LFS_ERR_OK)
+    {
+        NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
+    }
 
     NANOCLR_NOCLEANUP();
 }
@@ -100,21 +98,21 @@ HRESULT LITTLEFS_FS_Driver::GetSizeInfo(const VOLUME_ID *volume, int64_t *totalS
     NANOCLR_HEADER();
 
     lfs_ssize_t allocBlocks;
-    LITTLEFS_FileHandle *fileHandle = NULL;
+    lfs_t *fsDrive = NULL;
 
     // get littlefs instance
-    fileHandle->fs = hal_lfs_get_fs_from_index(volume->volumeId);
+    fsDrive = hal_lfs_get_fs_from_index(volume->volumeId);
 
-    if (!fileHandle->fs)
+    if (!fsDrive)
     {
         NANOCLR_SET_AND_LEAVE(CLR_E_FILE_IO);
     }
 
     // compute the total size
-    *totalSize = (int64_t)(fileHandle->fs->cfg->block_size * fileHandle->fs->cfg->block_count);
+    *totalSize = (int64_t)(fsDrive->cfg->block_size * fsDrive->cfg->block_count);
 
     // get the littlefs info
-    allocBlocks = lfs_fs_size(fileHandle->fs);
+    allocBlocks = lfs_fs_size(fsDrive);
 
     if (allocBlocks < 0)
     {
@@ -122,7 +120,7 @@ HRESULT LITTLEFS_FS_Driver::GetSizeInfo(const VOLUME_ID *volume, int64_t *totalS
     }
 
     // compute the total free space
-    *totalFreeSpace = (int64_t)(*totalSize - (allocBlocks * fileHandle->fs->cfg->block_size));
+    *totalFreeSpace = (int64_t)(*totalSize - (allocBlocks * fsDrive->cfg->block_size));
 
     NANOCLR_NOCLEANUP();
 }
@@ -145,22 +143,14 @@ HRESULT LITTLEFS_FS_Driver::FlushAll(const VOLUME_ID *volume)
 HRESULT LITTLEFS_FS_Driver::GetVolumeLabel(const VOLUME_ID *volume, char *volumeLabel, int32_t volumeLabelLen)
 {
     (void)volume;
-    (void)volumeLabel;
-    (void)volumeLabelLen;
 
-    // FAT_LogicDisk *logicDisk = FAT_MemoryManager::GetLogicDisk(volume);
+    // littlefs doesn't have volume labels
+    if (volumeLabel && volumeLabelLen > 0)
+    {
+        *volumeLabel = '\0';
+    }
 
-    // if (logicDisk)
-    // {
-    //     if (volumeLabelLen < FAT_Directory::DIR_Name__size)
-    //     {
-    //         return CLR_E_BUFFER_TOO_SMALL;
-    //     }
-
-    //     return logicDisk->GetDiskVolLab(volumeLabel);
-    // }
-    ASSERT(FALSE);
-    return CLR_E_INVALID_DRIVER;
+    return S_OK;
 }
 
 //--//
